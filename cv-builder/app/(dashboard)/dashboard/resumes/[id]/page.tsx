@@ -4,7 +4,6 @@ import { getResume } from '@/lib/api/resumes'
 import { EditorShell } from '@/components/editor/EditorShell'
 import { UnverifiedClaimsBanner } from '@/components/editor/UnverifiedClaimsBanner'
 import { parseEditorTab } from '@/lib/editor/tabs'
-import type { ResumeData, ResumeMeta } from '@/lib/schemas/resume.zod'
 
 export default async function ResumePage({
   params,
@@ -32,8 +31,8 @@ export default async function ResumePage({
       <EditorShell
       resumeId={String(resume._id)}
       title={resume.title}
-      data={(resume.data ?? {}) as ResumeData}
-      meta={resume.meta as ResumeMeta}
+      data={resume.data}
+      meta={resume.meta}
       initialTab={parseEditorTab(tab)}
       />
     </>

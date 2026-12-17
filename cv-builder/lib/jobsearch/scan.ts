@@ -22,7 +22,8 @@ import { runApplyPipeline, PER_PROFILE_DAILY_DRAFT_CAP, PER_USER_DAILY_DRAFT_CAP
 import Resume from '@/models/Resume'
 import { MAX_LOCATIONS, type CreateScrapedJobInput, type ScrapeSource } from '@/lib/schemas/jobsearch.zod'
 import type { JobPosting, SourceSearchResult } from './sources/types'
-import { ResumeMetaSchema, type ResumeData, type ResumeMeta } from '@/lib/schemas/resume.zod'
+import type { ResumeData, ResumeMeta } from '@/lib/schemas/resume.zod'
+import { normalizeStoredResume } from '@/lib/schemas/normalize-stored-resume'
 
 export interface ScanResult {
   fetched: number
@@ -84,21 +85,14 @@ interface ResolvedResume {
 async function resolveResumeData(userId: string, resumeId?: string): Promise<ResolvedResume | null> {
   await dbConnect()
   if (resumeId) {
-    const resume = (await Resume.findOne({ _id: resumeId, userId }).lean()) as {
-      _id: unknown
-      data: ResumeData
-      meta?: ResumeMeta
-    } | null
-    if (resume) return { id: String(resume._id), data: resume.data, meta: ResumeMetaSchema.parse(resume.meta ?? {}) }
+    // normalizeStoredResume rather than ResumeMetaSchema.parse: parse threw on
+    // a stored value outside today's range, and the scan's outer catch turned
+    // that into a degraded run that drafted nothing.
+    const resume = normalizeStoredResume(await Resume.findOne({ _id: resumeId, userId }).lean())
+    if (resume) return { id: String(resume._id), data: resume.data, meta: resume.meta }
   }
-  const fallback = (await Resume.findOne({ userId }).sort({ updatedAt: -1 }).lean()) as {
-    _id: unknown
-    data: ResumeData
-    meta?: ResumeMeta
-  } | null
-  return fallback
-    ? { id: String(fallback._id), data: fallback.data, meta: ResumeMetaSchema.parse(fallback.meta ?? {}) }
-    : null
+  const fallback = normalizeStoredResume(await Resume.findOne({ userId }).sort({ updatedAt: -1 }).lean())
+  return fallback ? { id: String(fallback._id), data: fallback.data, meta: fallback.meta } : null
 }
 
 // Narrower than JobPosting so this is reusable against both a freshly
