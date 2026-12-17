@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { runScanForProfile } from '@/lib/jobsearch/scan'
 import { apiError, handleRouteError } from '@/lib/api/route-errors'
 import { checkRateLimit, SCAN_RATE_LIMIT } from '@/lib/rate-limit'
+import { ScanRequestSchema } from '@/lib/schemas/jobsearch.zod'
 
 // No route in this app set maxDuration, leaving both scan entry points on the
 // platform default — which is well under what a scan can legitimately need.
@@ -29,11 +30,11 @@ export const POST = auth(async function POST(req) {
   }
 
   try {
-    const body = await req.json()
-    if (typeof body.profileId !== 'string' || body.profileId.length === 0) {
-      return apiError('VALIDATION_ERROR', 'profileId is required', 400)
+    const parsed = ScanRequestSchema.safeParse(await req.json())
+    if (!parsed.success) {
+      return apiError('VALIDATION_ERROR', 'Validation failed', 400, parsed.error.issues)
     }
-    const result = await runScanForProfile(req.auth.user.id, body.profileId)
+    const result = await runScanForProfile(req.auth.user.id, parsed.data.profileId)
     return NextResponse.json({ result })
   } catch (err) {
     return handleRouteError(err, 'POST /api/jobsearch/scan')

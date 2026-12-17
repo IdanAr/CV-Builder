@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { verifySignatureAppRouter } from '@upstash/qstash/nextjs'
 import { runScanForProfile } from '@/lib/jobsearch/scan'
 import { apiError, handleRouteError } from '@/lib/api/route-errors'
+import { ScanJobMessageSchema } from '@/lib/schemas/jobsearch.zod'
 
 // QStash callback target (see lib/jobsearch/queue.ts's publishScanJob and
 // vercel.json's cron route). verifySignatureAppRouter rejects any request
@@ -26,14 +27,13 @@ export const maxDuration = 60
 
 async function handler(req: Request) {
   try {
-    const body = await req.json()
-    if (typeof body.userId !== 'string' || body.userId.length === 0) {
-      return apiError('VALIDATION_ERROR', 'userId is required', 400)
+    // A 400 rather than a 500 matters here: QStash retries a 5xx, and a
+    // malformed message will never succeed however often it is retried.
+    const parsed = ScanJobMessageSchema.safeParse(await req.json())
+    if (!parsed.success) {
+      return apiError('VALIDATION_ERROR', 'Validation failed', 400, parsed.error.issues)
     }
-    if (typeof body.profileId !== 'string' || body.profileId.length === 0) {
-      return apiError('VALIDATION_ERROR', 'profileId is required', 400)
-    }
-    const result = await runScanForProfile(body.userId, body.profileId)
+    const result = await runScanForProfile(parsed.data.userId, parsed.data.profileId)
     return NextResponse.json({ result })
   } catch (err) {
     return handleRouteError(err, 'POST /api/jobsearch/scan/worker')
