@@ -223,3 +223,35 @@ export const PatchJobSearchRuleSchema = z.object({
   action: RuleActionEnum.optional(),
 })
 export type PatchJobSearchRuleInput = z.infer<typeof PatchJobSearchRuleSchema>
+
+// Request bodies for the job search action routes. Each route parses its body
+// with one of these instead of hand-checking fields, so a malformed body (a
+// literal `null`, a number where a string belongs) gets a 400 with the Zod
+// issues rather than a TypeError that surfaces as a 500.
+
+// POST /api/jobsearch/scan
+export const ScanRequestSchema = z.object({
+  profileId: z.string().min(1, 'profileId is required'),
+})
+
+// POST /api/jobsearch/scan/worker: the QStash message publishScanJob sends.
+export const ScanJobMessageSchema = z.object({
+  userId: z.string().min(1, 'userId is required'),
+  profileId: z.string().min(1, 'profileId is required'),
+})
+
+// POST /api/jobsearch/comeet/resolve. Only presence is checked here; whether
+// it is a real Comeet careers page is the resolver's call (a 422).
+export const ComeetResolveRequestSchema = z.object({
+  url: z.string().min(1, 'url is required'),
+})
+
+// PATCH /api/jobsearch/scraped-jobs/[id]: either restore (drop the tombstone)
+// or toggle dismissed. There is deliberately no `deleted: true`; deleting goes
+// through DELETE, which also cascades the tailored draft résumé. Restore is
+// tried first, so `{ deleted: false, dismissed: true }` restores, as before.
+export const PatchScrapedJobSchema = z.union([
+  z.object({ deleted: z.literal(false) }),
+  z.object({ dismissed: z.boolean() }),
+])
+export type PatchScrapedJobInput = z.infer<typeof PatchScrapedJobSchema>

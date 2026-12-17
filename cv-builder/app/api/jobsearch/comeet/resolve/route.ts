@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { resolveComeetCompanyFromUrl } from '@/lib/jobsearch/sources/comeet-resolve'
 import { apiError, handleRouteError } from '@/lib/api/route-errors'
 import { checkRateLimit, COMEET_RESOLVE_RATE_LIMIT } from '@/lib/rate-limit'
+import { ComeetResolveRequestSchema } from '@/lib/schemas/jobsearch.zod'
 
 export const POST = auth(async function POST(req) {
   if (!req.auth?.user?.id) {
@@ -15,11 +16,11 @@ export const POST = auth(async function POST(req) {
   }
 
   try {
-    const body = await req.json()
-    if (typeof body.url !== 'string' || body.url.length === 0) {
-      return apiError('VALIDATION_ERROR', 'url is required', 400)
+    const parsed = ComeetResolveRequestSchema.safeParse(await req.json())
+    if (!parsed.success) {
+      return apiError('VALIDATION_ERROR', 'Validation failed', 400, parsed.error.issues)
     }
-    const result = await resolveComeetCompanyFromUrl(body.url)
+    const result = await resolveComeetCompanyFromUrl(parsed.data.url)
     if (!result.ok) {
       return apiError('RESOLVE_FAILED', result.error, 422)
     }

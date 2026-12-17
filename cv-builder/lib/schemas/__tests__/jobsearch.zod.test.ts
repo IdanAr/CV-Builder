@@ -13,6 +13,10 @@ import {
   PatchJobSearchRuleSchema,
   RuleConditionSchema,
   RULE_ACTIONS,
+  ScanRequestSchema,
+  ScanJobMessageSchema,
+  ComeetResolveRequestSchema,
+  PatchScrapedJobSchema,
 } from '../jobsearch.zod'
 
 describe('JobSearchProfileSchema', () => {
@@ -389,5 +393,35 @@ describe('locations cap', () => {
   it('accepts exactly MAX_LOCATIONS', () => {
     const ok = six.slice(0, MAX_LOCATIONS)
     expect(JobSearchProfileSchema.safeParse({ name: 'P', locations: ok }).success).toBe(true)
+  })
+})
+
+describe('job search request bodies', () => {
+  it.each([
+    ['ScanRequestSchema', ScanRequestSchema, { profileId: 'p1' }, [null, {}, { profileId: '' }, { profileId: 1 }]],
+    ['ScanJobMessageSchema', ScanJobMessageSchema, { userId: 'u1', profileId: 'p1' }, [null, { userId: 'u1' }, { userId: '', profileId: 'p1' }]],
+    ['ComeetResolveRequestSchema', ComeetResolveRequestSchema, { url: 'https://www.comeet.com/jobs/x/1' }, [null, {}, { url: '' }, { url: 42 }]],
+  ] as const)('%s accepts a valid body and rejects bad ones', (_name, schema, good, bads) => {
+    expect(schema.safeParse(good).success).toBe(true)
+    for (const bad of bads) expect(schema.safeParse(bad).success).toBe(false)
+  })
+
+  describe('PatchScrapedJobSchema', () => {
+    it('reads { deleted: false } as a restore, even alongside dismissed', () => {
+      expect(PatchScrapedJobSchema.parse({ deleted: false })).toEqual({ deleted: false })
+      expect(PatchScrapedJobSchema.parse({ deleted: false, dismissed: true })).toEqual({ deleted: false })
+    })
+
+    it('reads { dismissed: boolean } as a dismiss toggle', () => {
+      expect(PatchScrapedJobSchema.parse({ dismissed: true })).toEqual({ dismissed: true })
+      expect(PatchScrapedJobSchema.parse({ dismissed: false })).toEqual({ dismissed: false })
+    })
+
+    // Deleting goes through DELETE, which also cascades the draft resume.
+    it('rejects deleted:true, a missing field, a non-boolean and null', () => {
+      for (const bad of [{ deleted: true }, {}, { dismissed: 'yes' }, null]) {
+        expect(PatchScrapedJobSchema.safeParse(bad).success).toBe(false)
+      }
+    })
   })
 })

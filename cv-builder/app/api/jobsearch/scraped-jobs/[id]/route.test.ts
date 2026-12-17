@@ -43,6 +43,23 @@ describe('PATCH /api/jobsearch/scraped-jobs/[id]', () => {
     expect(res.status).toBe(400)
   })
 
+  // A literal `null` body used to throw a TypeError on `body.deleted`,
+  // surfacing as a 500 instead of a 400.
+  it.each([
+    ['a null body', null],
+    ['a non-boolean dismissed', { dismissed: 'yes' }],
+  ])('rejects %s with 400 VALIDATION_ERROR without touching the job', async (_label, body) => {
+    const { setScrapedJobDismissed, restoreScrapedJob } = await import('@/lib/api/scraped-jobs')
+    const { PATCH } = await import('./route')
+
+    const res = (await PATCH(req(body), { params: Promise.resolve({ id: 'j1' }) } as never)) as Response
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('VALIDATION_ERROR')
+    expect(setScrapedJobDismissed).not.toHaveBeenCalled()
+    expect(restoreScrapedJob).not.toHaveBeenCalled()
+  })
+
   it('sets dismissed and returns ok on success', async () => {
     const { setScrapedJobDismissed } = await import('@/lib/api/scraped-jobs')
     vi.mocked(setScrapedJobDismissed).mockResolvedValueOnce(true)

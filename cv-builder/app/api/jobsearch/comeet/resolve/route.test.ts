@@ -51,6 +51,21 @@ describe('POST /api/jobsearch/comeet/resolve', () => {
     expect(mockResolve).not.toHaveBeenCalled()
   })
 
+  // A literal `null` body used to throw a TypeError on `body.url`,
+  // surfacing as a 500 instead of a 400.
+  it.each([
+    ['a null body', null],
+    ['a non-string url', { url: 42 }],
+  ])('rejects %s with 400 VALIDATION_ERROR without resolving', async (_label, body) => {
+    const req = new Request('http://test/api/jobsearch/comeet/resolve', { method: 'POST', body: JSON.stringify(body) })
+
+    const res = (await POST(req as never, undefined as never)) as Response
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('VALIDATION_ERROR')
+    expect(mockResolve).not.toHaveBeenCalled()
+  })
+
   it('returns 422 with the resolver error when resolution fails', async () => {
     mockResolve.mockResolvedValue({ ok: false, error: 'Could not find company data on that page.' })
     const req = new Request('http://test/api/jobsearch/comeet/resolve', {

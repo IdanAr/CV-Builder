@@ -51,6 +51,21 @@ describe('POST /api/jobsearch/scan', () => {
     expect(mockRunScan).not.toHaveBeenCalled()
   })
 
+  // A literal `null` body used to throw a TypeError on `body.profileId`,
+  // surfacing as a 500 instead of a 400.
+  it.each([
+    ['a null body', null],
+    ['a non-string profileId', { profileId: 42 }],
+  ])('rejects %s with 400 VALIDATION_ERROR without scanning', async (_label, body) => {
+    const req = new Request('http://test/api/jobsearch/scan', { method: 'POST', body: JSON.stringify(body) })
+
+    const res = (await POST(req as never, undefined as never)) as Response
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('VALIDATION_ERROR')
+    expect(mockRunScan).not.toHaveBeenCalled()
+  })
+
   it('returns 429 without running a scan when rate-limited', async () => {
     mockCheckRateLimit.mockReturnValue({ allowed: false, retryAfterSeconds: 42 })
     const req = new Request('http://test/api/jobsearch/scan', {

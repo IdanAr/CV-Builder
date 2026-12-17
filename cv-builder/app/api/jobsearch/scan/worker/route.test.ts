@@ -35,6 +35,19 @@ describe('POST /api/jobsearch/scan/worker', () => {
     })
   })
 
+  // A literal `null` body used to throw a TypeError on `body.userId`, which
+  // returned a 500 and made QStash retry a message that can never succeed.
+  it.each([
+    ['a null body', null],
+    ['a non-string userId', { userId: 1, profileId: 'p1' }],
+  ])('rejects %s with 400 VALIDATION_ERROR without scanning', async (_label, body) => {
+    const res = (await POST(req(body) as never, undefined as never)) as Response
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('VALIDATION_ERROR')
+    expect(mockRunScan).not.toHaveBeenCalled()
+  })
+
   it('rejects a missing userId with 400', async () => {
     const res = (await POST(req({ profileId: 'p1' }) as never, undefined as never)) as Response
     expect(res.status).toBe(400)
