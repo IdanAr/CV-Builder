@@ -32,6 +32,10 @@ vi.mock('@/models/Resume', () => ({
 vi.mock('@/models/CoverLetter', () => ({ default: { deleteMany: mockLettersDeleteMany } }))
 
 import { listResumes, getResume, createResume, patchResume, deleteResume, duplicateResume } from '../resumes'
+import { ResumeMetaSchema } from '@/lib/schemas/resume.zod'
+
+// What an old document with no design settings stored reads back as.
+const META_DEFAULTS = ResumeMetaSchema.parse({})
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -44,6 +48,16 @@ describe('listResumes', () => {
     const result = await listResumes('u1')
     expect(result[0].sectionsFilledCount).toBe(0)
     expect(result[0].formatScore).toBeDefined()
+  })
+
+  it('returns each résumé with its design settings filled in, for the CV library thumbnails', async () => {
+    const fakeResumes = [{ _id: 'r3', userId: 'u1', title: 'Old', data: {}, meta: { templateId: 'minimal' } }]
+    mockSort.mockReturnValue({ lean: mockLean })
+    mockLean.mockResolvedValue(fakeResumes)
+
+    const result = await listResumes('u1')
+
+    expect(result[0].meta).toEqual({ ...META_DEFAULTS, templateId: 'minimal' })
   })
 
   it('queries by userId and returns resumes with sectionsFilledCount', async () => {
@@ -176,7 +190,22 @@ describe('getResume', () => {
     const result = await getResume('u1', 'r1')
 
     expect(mockFindOne).toHaveBeenCalledWith({ _id: 'r1', userId: 'u1' })
-    expect(result).toEqual(fakeResume)
+    expect(result).toEqual({ ...fakeResume, meta: META_DEFAULTS })
+  })
+
+  // Every reader (editor, preview, PDF/DOCX export, ATS, AI routes) gets its
+  // résumé from here, so this is where a document saved before a design
+  // setting existed, or under an older range, is made whole.
+  it('fills design settings the stored document predates and replaces out-of-range ones', async () => {
+    const stored = { _id: 'r1', userId: 'u1', title: 'Old CV', data: { basics: { name: 'Ada' } }, meta: { templateId: 'sidebar', pageMargins: 0.2 } }
+    mockFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(stored) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const result = await getResume('u1', 'r1')
+
+    expect(result?.meta).toEqual({ ...META_DEFAULTS, templateId: 'sidebar' })
+    expect(result?.data).toBe(stored.data)
+    warn.mockRestore()
   })
 
   it('returns null when not found', async () => {
@@ -250,6 +279,15 @@ describe('patchResume', () => {
       { $set: { data: newData } },
       { new: true }
     )
+  })
+
+  it('returns the updated résumé with its design settings filled in', async () => {
+    const updated = { _id: 'r1', title: 'My CV', data: {}, meta: { fontFamily: 'Arial' } }
+    mockFindOneAndUpdate.mockReturnValue({ lean: vi.fn().mockResolvedValue(updated) })
+
+    const result = await patchResume('u1', 'r1', { meta: { fontFamily: 'Arial' } })
+
+    expect(result?.meta).toEqual({ ...META_DEFAULTS, fontFamily: 'Arial' })
   })
 
   it('returns null when document does not exist', async () => {

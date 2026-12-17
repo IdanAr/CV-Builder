@@ -628,6 +628,35 @@ describe('runScanForProfile', () => {
     )
   })
 
+  // ResumeMetaSchema.parse used to throw here on a value outside today's
+  // range, failing the whole scan for one old résumé.
+  it('still drafts when the source résumé has a design value outside the current range', async () => {
+    mockResumeFindOne.mockReturnValue(
+      sortLeanChain({ _id: 'r-default', data: { basics: { name: 'Test' } }, meta: { templateId: 'sidebar', pageMargins: 0.2 } })
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockGetJobSearchProfile.mockResolvedValue(baseProfile)
+    mockSearchFreehireJobs.mockResolvedValue({
+      degraded: false,
+      postings: [{ source: 'freehire', sourceId: 'a1', title: 'Backend Engineer', company: 'Acme', url: 'https://x/a1', description: 'JD' }],
+    })
+    mockScoreResume.mockReturnValue({ total: 80, missingKeywords: ['Node'] })
+    mockListRulesForProfile.mockResolvedValue([
+      { name: 'Draft it', isActive: true, action: 'draft_and_queue', conditions: [{ field: 'atsScore', op: 'gte', value: 75 }] },
+    ])
+    mockRunApplyPipeline.mockResolvedValue({
+      draftResumeId: 'draft1', postTailorScore: 91, pendingApprovals: [], tailoredKeywords: ['Node'], status: 'queued',
+    })
+
+    const result = await runScanForProfile('u1', 'p1')
+
+    expect(result.drafted).toBe(1)
+    expect(mockRunApplyPipeline).toHaveBeenCalledWith(
+      'u1', expect.anything(), expect.anything(), ['Node'], 75, 'r-default',
+      expect.objectContaining({ templateId: 'sidebar', pageMargins: 1 })
+    )
+  })
+
   it('does not run the apply pipeline for a draft_and_queue match when the user has no resume', async () => {
     mockResumeFindOne.mockReturnValue(sortLeanChain(null))
     mockGetJobSearchProfile.mockResolvedValue(baseProfile)

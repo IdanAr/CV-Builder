@@ -2,12 +2,13 @@ import dbConnect from '@/lib/db'
 import Resume from '@/models/Resume'
 import CoverLetter from '@/models/CoverLetter'
 import { sectionsFilledCount } from '@/lib/sections'
-import type { CreateResumeInput, PatchResumeInput, ResumeData } from '@/lib/schemas/resume.zod'
+import type { CreateResumeInput, PatchResumeInput } from '@/lib/schemas/resume.zod'
 import { scoreResume } from '@/lib/ats/scorer'
+import { normalizeStoredResume } from '@/lib/schemas/normalize-stored-resume'
 
 export async function listResumes(userId: string) {
   await dbConnect()
-  const resumes = await Resume.find({ userId }).sort({ updatedAt: -1 }).lean()
+  const resumes = (await Resume.find({ userId }).sort({ updatedAt: -1 }).lean()).map((r) => normalizeStoredResume(r))
   const titleById = new Map<string, string>(resumes.map((r) => [String(r._id), r.title]))
 
   // Cache-aside: reuse a resume's formatScore when it was computed at or
@@ -26,7 +27,7 @@ export async function listResumes(userId: string) {
       r.formatScoreComputedAt >= r.updatedAt
     const formatScore = isFresh
       ? r.cachedFormatScore
-      : scoreResume((r.data ?? {}) as ResumeData, '').breakdown.format
+      : scoreResume(r.data, '').breakdown.format
 
     if (!isFresh) {
       bulkOps.push({
@@ -39,7 +40,7 @@ export async function listResumes(userId: string) {
 
     return {
       ...r,
-      sectionsFilledCount: sectionsFilledCount((r.data ?? {}) as ResumeData),
+      sectionsFilledCount: sectionsFilledCount(r.data),
       formatScore,
       parentResumeTitle: r.parentResumeId ? titleById.get(String(r.parentResumeId)) : undefined,
     }
@@ -65,9 +66,13 @@ export async function listResumeOptions(userId: string) {
   return resumes.map((r) => ({ id: String(r._id), title: r.title }))
 }
 
+// Every caller that renders, exports, scores or edits a résumé reads it here,
+// so this is where a stored document gets a complete `meta` (see
+// normalize-stored-resume.ts). duplicateResume deliberately reads the raw
+// document instead: a copy should carry the source exactly as stored.
 export async function getResume(userId: string, id: string) {
   await dbConnect()
-  return Resume.findOne({ _id: id, userId }).lean()
+  return normalizeStoredResume(await Resume.findOne({ _id: id, userId }).lean())
 }
 
 // `parentResumeId` is deliberately not part of CreateResumeSchema/CreateResumeInput
@@ -102,11 +107,9 @@ export async function patchResume(userId: string, id: string, patch: PatchResume
     }
   }
 
-  return Resume.findOneAndUpdate(
-    { _id: id, userId },
-    { $set: setPayload },
-    { new: true }
-  ).lean()
+  return normalizeStoredResume(
+    await Resume.findOneAndUpdate({ _id: id, userId }, { $set: setPayload }, { new: true }).lean()
+  )
 }
 
 export async function deleteResume(userId: string, id: string): Promise<boolean> {
