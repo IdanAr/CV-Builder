@@ -1,7 +1,7 @@
 // components/ai/AiSuggestButton.tsx
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import { Sparkles, Loader2 } from 'lucide-react'
 import type { SuggestionField, PipelineResult } from '@/lib/ai/pipeline'
 import { Popover } from '@/components/ui/Popover'
@@ -10,6 +10,39 @@ import { Badge } from '@/components/ui/Badge'
 import { fetchWithTimeout, requestErrorMessage } from '@/lib/fetch-with-timeout'
 import { highlightApprovals } from '@/lib/ai/highlight-approvals'
 import { apiErrorMessage } from '@/lib/api/client-errors'
+
+// A pending suggestion survives an outside click (see onOpenChange below), so
+// without this two instances could each hold an open panel at once: the
+// panels overlap, and one Escape press discards both, since each instance
+// listens on `document`. At most one instance may hold the slot, from the
+// moment it asks for a suggestion until the user uses or dismisses it (or the
+// request fails, or the instance unmounts). Claiming at request time, not when
+// the result lands, also stops a second field from starting its own request
+// while the first is still loading. Every other instance disables its button.
+let slotOwner: string | null = null
+const slotListeners = new Set<() => void>()
+
+function subscribeSlot(listener: () => void): () => void {
+  slotListeners.add(listener)
+  return () => slotListeners.delete(listener)
+}
+
+function getSlotOwner(): string | null {
+  return slotOwner
+}
+
+function setSlotOwner(next: string | null) {
+  slotOwner = next
+  slotListeners.forEach((listener) => listener())
+}
+
+function claimSlot(id: string) {
+  if (slotOwner !== id) setSlotOwner(id)
+}
+
+function releaseSlot(id: string) {
+  if (slotOwner === id) setSlotOwner(null)
+}
 
 interface AiSuggestButtonProps {
   resumeId: string
@@ -22,9 +55,22 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<PipelineResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const instanceId = useId()
+  const owner = useSyncExternalStore(subscribeSlot, getSlotOwner, () => null)
+  const blockedByOther = owner !== null && owner !== instanceId
+
+  function clearResult() {
+    setResult(null)
+    releaseSlot(instanceId)
+  }
+
+  // If this field is deleted while it holds the slot, free it; otherwise every
+  // other button would stay disabled with no way to recover.
+  useEffect(() => () => releaseSlot(instanceId), [instanceId])
 
   async function handleClick() {
-    if (!resumeId || !currentValue.trim()) return
+    if (!resumeId || !currentValue.trim() || blockedByOther) return
+    claimSlot(instanceId)
     setLoading(true)
     setError(null)
     setResult(null)
@@ -37,6 +83,9 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
       if (!res.ok) throw new Error(await apiErrorMessage(res, 'Failed to generate suggestion. Please try again.'))
       setResult(await res.json())
     } catch (err) {
+      // An error panel is only a message, not a pending suggestion, so it
+      // does not keep other fields locked.
+      releaseSlot(instanceId)
       setError(requestErrorMessage(err, 'Failed to generate suggestion. Please try again.'))
     } finally {
       setLoading(false)
@@ -46,7 +95,7 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
   function handleAccept() {
     if (result) {
       onAccept(result.suggestion)
-      setResult(null)
+      clearResult()
     }
   }
 
@@ -63,19 +112,25 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
   useEffect(() => {
     if (!result) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setResult(null)
+      if (e.key === 'Escape') {
+        setResult(null)
+        releaseSlot(instanceId)
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [result])
+  }, [result, instanceId])
+
+  const disabledReason = blockedByOther
+    ? 'Use or dismiss the open AI suggestion first'
+    : !loading && !currentValue.trim()
+      ? 'Write something in this field first, then ask for an AI suggestion'
+      : undefined
 
   return (
     // A disabled Button has pointer-events-none, so its own title never shows. This wrapper
-    // carries the reason when the field is empty, so hovering the (inert) button still shows it.
-    <span
-      className="inline-flex shrink-0"
-      title={!loading && !currentValue.trim() ? 'Write something in this field first, then ask for an AI suggestion' : undefined}
-    >
+    // carries the reason it is disabled, so hovering the (inert) button still shows it.
+    <span className="inline-flex shrink-0" title={disabledReason}>
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -90,8 +145,8 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
           // the nearby textarea to compare the suggestion against the
           // original text) must not silently discard it. Deliberately do
           // NOT clear `result` here: only the explicit "Use this"/"Dismiss"
-          // buttons (which call setResult(null) directly) or the Escape
-          // handler above close it.
+          // buttons (which call clearResult, also releasing the one-open-
+          // suggestion slot) or the Escape handler above close it.
           setError(null)
         }}
         trigger={
@@ -99,7 +154,7 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
             variant="ghost"
             size="icon"
             onClick={handleClick}
-            disabled={loading || !currentValue.trim() || !resumeId}
+            disabled={loading || !currentValue.trim() || !resumeId || blockedByOther}
             title={loading ? 'Generating AI suggestion…' : 'Generate an AI-written suggestion for this field'}
             aria-label={loading ? 'Generating AI suggestion…' : 'Generate an AI-written suggestion for this field'}
           >
@@ -145,7 +200,7 @@ export function AiSuggestButton({ resumeId, currentValue, context, onAccept }: A
               <Button size="xs" onClick={handleAccept}>
                 Use this
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => setResult(null)}>
+              <Button size="xs" variant="ghost" onClick={clearResult}>
                 Dismiss
               </Button>
             </div>

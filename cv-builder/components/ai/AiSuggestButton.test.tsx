@@ -263,4 +263,118 @@ describe('AiSuggestButton', () => {
       expect(screen.queryByText('Rate limited')).not.toBeInTheDocument()
     })
   })
+
+  // A pending suggestion survives an outside click (see above), so two
+  // instances could otherwise each hold an open panel at once: the panels
+  // overlap, and one Escape press would discard both, since each instance
+  // listens on `document`. Only one instance may hold the slot at a time.
+  describe('one open suggestion across instances', () => {
+    const SUGGEST = /generate an ai-written suggestion/i
+
+    function renderTwo() {
+      render(
+        <>
+          <AiSuggestButton resumeId="r1" currentValue="Notes A" context={{ field: 'summary' }} onAccept={() => {}} />
+          <AiSuggestButton resumeId="r1" currentValue="Notes B" context={{ field: 'summary' }} onAccept={() => {}} />
+        </>
+      )
+      const [a, b] = screen.getAllByRole('button', { name: SUGGEST })
+      return { a, b }
+    }
+
+    async function openSuggestionOnA() {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(jsonResponse({ suggestion: 'Suggestion A', pendingApprovals: [] }))
+      )
+      const buttons = renderTwo()
+      fireEvent.click(buttons.a)
+      await screen.findByText('Suggestion A')
+      return buttons
+    }
+
+    it('disables the other instance while one holds an open suggestion, and says why on its wrapper', async () => {
+      const { b } = await openSuggestionOnA()
+
+      expect(b).toBeDisabled()
+      expect(b.parentElement?.getAttribute('title')).toMatch(/use or dismiss the open ai suggestion first/i)
+    })
+
+    it('re-enables the other instance after Dismiss', async () => {
+      const { b } = await openSuggestionOnA()
+
+      fireEvent.click(screen.getByText('Dismiss'))
+
+      expect(b).not.toBeDisabled()
+    })
+
+    it('re-enables the other instance after "Use this"', async () => {
+      const { b } = await openSuggestionOnA()
+
+      fireEvent.click(screen.getByText('Use this'))
+
+      expect(b).not.toBeDisabled()
+    })
+
+    it('re-enables the other instance after Escape', async () => {
+      const { b } = await openSuggestionOnA()
+
+      fireEvent.keyDown(document, { key: 'Escape' })
+
+      expect(screen.queryByText('Suggestion A')).not.toBeInTheDocument()
+      expect(b).not.toBeDisabled()
+    })
+
+    it('lets the owning instance ask again while its own suggestion is open', async () => {
+      const { a } = await openSuggestionOnA()
+
+      expect(a).not.toBeDisabled()
+    })
+
+    it('releases the slot when the owning instance unmounts (its field was deleted)', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(jsonResponse({ suggestion: 'Suggestion A', pendingApprovals: [] }))
+      )
+      function Harness({ showA }: { showA: boolean }) {
+        return (
+          <>
+            {showA && (
+              <AiSuggestButton resumeId="r1" currentValue="Notes A" context={{ field: 'summary' }} onAccept={() => {}} />
+            )}
+            <AiSuggestButton resumeId="r1" currentValue="Notes B" context={{ field: 'summary' }} onAccept={() => {}} />
+          </>
+        )
+      }
+      const { rerender } = render(<Harness showA />)
+      fireEvent.click(screen.getAllByRole('button', { name: SUGGEST })[0])
+      await screen.findByText('Suggestion A')
+
+      rerender(<Harness showA={false} />)
+
+      expect(screen.getByRole('button', { name: SUGGEST })).not.toBeDisabled()
+    })
+
+    it('disables the other instance while a request is still in flight, so two panels cannot open', async () => {
+      let resolveFetch: (value: unknown) => void = () => {}
+      vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(new Promise((resolve) => { resolveFetch = resolve })))
+      const { a, b } = renderTwo()
+
+      fireEvent.click(a)
+
+      expect(b).toBeDisabled()
+      resolveFetch(jsonResponse({ suggestion: 'Suggestion A', pendingApprovals: [] }))
+      await screen.findByText('Suggestion A')
+    })
+
+    it('releases the slot when the request fails, since an error panel is not a pending suggestion', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Rate limited' }) }))
+      const { a, b } = renderTwo()
+
+      fireEvent.click(a)
+      await screen.findByText('Rate limited')
+
+      expect(b).not.toBeDisabled()
+    })
+  })
 })
