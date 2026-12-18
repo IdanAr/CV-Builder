@@ -5,6 +5,7 @@
 // refine when the verifier finds problems and the time budget allows.
 // Whatever still fails becomes a pending approval naming the sentence and
 // the reason, so nothing unverified reaches the user unflagged.
+import { detectLanguage } from './language'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type { z } from 'zod'
 import { DEFAULT_MODEL, getAnthropic } from '@/lib/ai/models'
@@ -67,8 +68,12 @@ export const worthARefine = (i: VerifyIssue) => APPROVAL_KINDS.has(i.kind) || !/
 export const THIN_CV_NOTICE = 'This CV has very little detail, so the letter is short. Adding results to the CV will make it stronger.'
 export const SCRIPT_NOTICE = 'Your name is in a different script from the letter. Check the sign-off before sending.'
 
-export function greetingFor(posting: PostingInfo, notes?: LetterNotes): string {
+export function greetingFor(posting: PostingInfo, notes?: LetterNotes, language: 'en' | 'he' = 'en'): string {
   const manager = notes?.hiringManager?.trim()
+  if (language === 'he') {
+    if (manager) return `שלום ${manager},`
+    return posting.employerNamed ? `שלום לצוות הגיוס של ${posting.company},` : 'שלום לצוות הגיוס,'
+  }
   if (manager) return `Dear ${manager},`
   return posting.employerNamed ? `Dear ${posting.company} Hiring Team,` : 'Dear Hiring Team,'
 }
@@ -94,11 +99,25 @@ export function situationIssues(plan: LetterPlan, required: boolean, explained =
 /** Whether the candidate wrote something under "Anything to explain". */
 export const explainedIn = (notes?: LetterNotes) => Boolean(notes?.explain?.trim())
 
+const HEBREW = /\p{Script=Hebrew}/u
+
+/** The language the letter's paragraphs came out in, which is what its greeting and closing must match. */
+function letterLanguage(letter: WrittenLetter['letter']): 'en' | 'he' {
+  return detectLanguage(letter.paragraphs.flat().map((s) => s.text).join(' '))
+}
+
 /** The model's closing word, then the CV name exactly as written. */
-export function signOffFor(modelSignOff: string, name: string): string {
+export function signOffFor(modelSignOff: string, name: string, language: 'en' | 'he' = 'en'): string {
   const first = modelSignOff.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
-  const closing = first && (!name || !first.includes(name)) && first.split(/\s+/).length <= 4 ? first : 'Best regards,'
+  const usable = first && (!name || !first.includes(name)) && first.split(/\s+/).length <= 4 && (language === 'en' || HEBREW.test(first))
+  const closing = usable ? first : language === 'he' ? 'בברכה,' : 'Best regards,'
   return name ? `${closing}\n${name}` : closing
+}
+
+/** The letter with the greeting and sign-off the code decides, in the language its paragraphs are in. */
+export function frameLetter(letter: WrittenLetter['letter'], by: { posting: PostingInfo; notes?: LetterNotes; name: string }): WrittenLetter['letter'] {
+  const language = letterLanguage(letter)
+  return { ...letter, greeting: greetingFor(by.posting, by.notes, language), signOff: signOffFor(letter.signOff, by.name, language) }
 }
 
 /** Haiku 4.5 and older take a manual thinking budget; newer models take adaptive thinking with an effort level. */
@@ -142,7 +161,6 @@ export async function callStructured<T>(
   return res.parsed_output as T
 }
 
-const HEBREW = /\p{Script=Hebrew}/u
 
 export async function writeCoverLetter(
   data: ResumeData,
@@ -162,14 +180,14 @@ export async function writeCoverLetter(
   const sheet = buildFactSheet(data)
   const factSheet = renderFactSheet(sheet)
   const name = sheet.candidateName ?? ''
-  const greeting = greetingFor(posting, opts.notes)
+  const greeting = greetingFor(posting, opts.notes, detectLanguage(posting.text))
   const gaps = detectGaps(data, today)
   const allowed = situationAllowed(gaps, opts.notes)
   const required = allowed && situationRequired(gaps, opts.notes)
   const settle = (w: WrittenLetter): WrittenLetter => ({
     ...w,
     plan: gateSituation(w.plan, allowed),
-    letter: { ...w.letter, greeting, signOff: signOffFor(w.letter.signOff, name) },
+    letter: frameLetter(w.letter, { posting, notes: opts.notes, name }),
   })
   const check = (w: WrittenLetter) => [
     ...verifyLetter({ letter: w.letter, sheet, jobText: posting.text, company: posting.company, role: input.role, today, sparse: w.plan.sparse }),

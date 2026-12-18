@@ -15,6 +15,9 @@ import { mapToPdfFont, inToPt, renderPdfRichText } from './pdf-utils'
  * beside a thick accent bar). Reading order is the same in both: name, contact,
  * date, recipient, subject, then the body, so an ATS parser meets the sender's
  * details before the greeting. No résumé template is involved.
+ *
+ * A Hebrew letter is the mirror image: lines start at the right margin, bullets sit
+ * to the right of their text, and the accent bar is on the right.
  */
 export function CoverLetterPdfTemplate({
   content,
@@ -36,27 +39,35 @@ export function CoverLetterPdfTemplate({
   const nameFont = headerFont ? mapToPdfFont(headerFont) : bodyFont
   const accent = resolveAccent(accentColor)
   const accentEdge = design === 'accent-edge'
+  const rtl = language === 'he'
+  const start = rtl ? 'right' : 'left'
+  // Not inherited by react-pdf, so every text style carries it.
+  const dir = rtl ? ({ direction: 'rtl', textAlign: 'right' } as const) : {}
 
   const styles = StyleSheet.create(
     withFontScale(
       {
         page: { fontFamily: bodyFont, fontSize: 11, lineHeight: 1.4, color: '#1a1a1a', padding: inToPt(1) },
         header: accentEdge
-          ? { marginBottom: 18, paddingLeft: 10, borderLeftWidth: 4, borderLeftColor: accent, borderLeftStyle: 'solid' }
+          ? rtl
+            ? { marginBottom: 18, paddingRight: 10, borderRightWidth: 4, borderRightColor: accent, borderRightStyle: 'solid' }
+            : { marginBottom: 18, paddingLeft: 10, borderLeftWidth: 4, borderLeftColor: accent, borderLeftStyle: 'solid' }
           : { marginBottom: 18, paddingBottom: 8, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: accent, borderBottomStyle: 'solid' },
         name: {
+          ...dir,
           fontFamily: nameFont,
           fontSize: 16,
           fontWeight: 'bold',
           marginBottom: 2,
           color: accentEdge ? accent : '#1a1a1a',
-          textAlign: accentEdge ? 'left' : 'center',
+          textAlign: accentEdge ? start : 'center',
         },
-        contact: { fontSize: 10, textAlign: accentEdge ? 'left' : 'center' },
-        date: { fontSize: 10, marginBottom: 12 },
-        recipient: { fontSize: 11 },
-        subject: { fontSize: 11, fontWeight: 'bold', marginTop: 12 },
-        body: { fontSize: 11 },
+        // Left to right in every letter, or a spaced phone number would change order.
+        contact: { fontSize: 10, textAlign: accentEdge ? start : 'center' },
+        date: { ...dir, fontSize: 10, marginBottom: 12 },
+        recipient: { ...dir, fontSize: 11 },
+        subject: { ...dir, fontSize: 11, fontWeight: 'bold', marginTop: 12 },
+        body: { ...dir, fontSize: 11 },
         bulletMark: { width: 14 },
         bulletText: { flex: 1 },
       },
@@ -87,14 +98,14 @@ export function CoverLetterPdfTemplate({
           {blocks.map((block, i) =>
             block.kind === 'text' ? (
               <View key={i} style={i === 0 ? undefined : { marginTop: PARAGRAPH_GAP_PT }}>
-                {renderPdfRichText(block.text, styles.body)}
+                {renderPdfRichText(block.text, styles.body, rtl ? 'rtl' : undefined)}
               </View>
             ) : (
               <View key={i} style={i === 0 ? undefined : { marginTop: PARAGRAPH_GAP_PT }}>
                 {block.items.map((item, j) => (
-                  <View key={j} style={{ flexDirection: 'row', marginTop: j === 0 ? 0 : 2 }} wrap={false}>
+                  <View key={j} style={{ flexDirection: rtl ? 'row-reverse' : 'row', marginTop: j === 0 ? 0 : 2 }} wrap={false}>
                     <Text style={[styles.body, styles.bulletMark]}>•</Text>
-                    <View style={styles.bulletText}>{renderPdfRichText(item, styles.body)}</View>
+                    <View style={styles.bulletText}>{renderPdfRichText(item, styles.body, rtl ? 'rtl' : undefined)}</View>
                   </View>
                 ))}
               </View>

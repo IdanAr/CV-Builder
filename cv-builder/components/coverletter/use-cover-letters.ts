@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiErrorMessage } from '@/lib/api/client-errors'
+import { fetchWithTimeout } from '@/lib/fetch-with-timeout'
 import type { LetterDesign } from '@/lib/coverletter/design'
 // Types only: importing the values would drag mongoose into the client bundle.
 import type { CoverLetterDetail, CoverLetterView, SuggestedPosting } from '@/lib/api/cover-letters'
@@ -29,6 +30,7 @@ export interface UseCoverLetters {
 
 const POLL_MS = 2000
 const SAVE_DEBOUNCE_MS = 800
+const POSTING_TIMEOUT_MS = 15_000
 
 const LOAD_ERROR = 'Failed to load cover letters.'
 const CREATE_ERROR = 'Failed to start the cover letter.'
@@ -362,7 +364,8 @@ export function useCoverLetters(resumeId: string | null): UseCoverLetters {
     async (id: string): Promise<string | null> => {
       if (!resumeId) return null
       try {
-        const res = await fetch(`/api/resumes/${resumeId}/cover-letters/${id}`)
+        // Bounded, because the button that asked stays busy until this answers.
+        const res = await fetchWithTimeout(`/api/resumes/${resumeId}/cover-letters/${id}`, {}, POSTING_TIMEOUT_MS)
         if (!res.ok) return null
         const { letter } = (await res.json()) as { letter: CoverLetterDetail }
         return letter.jobText || null
