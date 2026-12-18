@@ -144,10 +144,12 @@ describe('POST /api/resumes/[id]/cover-letters/[letterId]/export/docx', () => {
   })
 
   it('writes the date in Hebrew and tags the document he-IL for a he letter', async () => {
-    mockLetter = freshLetter({ language: 'he' })
+    mockLetter = freshLetter({ language: 'he', content: 'שלום רב, אני כותבת בנוגע למשרה.' })
     const { xml, styles } = await parts(await run())
+    // Word marks the digits and the Hebrew as one right-to-left run.
     expect(xml).toContain('21 באוקטובר 2026')
     expect(styles).toContain('he-IL')
+    expect(xml).toContain('<w:bidi/>')
   })
 
   it('applies the CV font scale to the file', async () => {

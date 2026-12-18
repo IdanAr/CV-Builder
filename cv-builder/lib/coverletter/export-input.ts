@@ -5,6 +5,7 @@
 import type { ResumeData, ResumeMeta } from '@/lib/schemas/resume.zod'
 import type { CoverLetterNotes } from '@/lib/schemas/cover-letter.zod'
 import { resolveDesign, type LetterDesign } from './design'
+import { textLanguage } from './direction'
 import { letterFileTitle, letterHeader, letterRecipient, letterSubject, type LetterLanguage } from './header'
 import type { CoverLetterRenderInput } from './render-input'
 
@@ -20,17 +21,19 @@ export function letterExportInput(
   resume: { data: ResumeData; meta: ResumeMeta },
   now: Date,
 ): CoverLetterRenderInput {
-  const header = letterHeader(resume.data?.basics, now, letter.language)
+  // Date, subject prefix and direction all follow the text in the file.
+  const language = textLanguage(letter.content, letter.language)
+  const header = letterHeader(resume.data?.basics, now, language)
   const meta = resume.meta
   return {
     content: letter.content,
     design: resolveDesign(letter.design, meta?.templateId),
-    language: letter.language,
+    language,
     name: header.name || undefined,
     contact: header.contact || undefined,
     date: header.date,
     recipient: letterRecipient({ company: letter.company, hiringManager: letter.notes?.hiringManager }),
-    subject: letterSubject({ company: letter.company, role: letter.role, language: letter.language }),
+    subject: letterSubject({ company: letter.company, role: letter.role, language }),
     title: letterFileTitle({ company: letter.company, role: letter.role }),
     font: meta?.fontFamily,
     headerFont: meta?.headerFontFamily,

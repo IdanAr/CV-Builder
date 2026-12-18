@@ -12,6 +12,8 @@ const FONT_GLOBS = [
   'carlito', 'caladea', 'arimo', 'gelasio', 'eb-garamond',
   'lato', 'roboto', 'ibm-plex-sans',
 ].map(slug => `./node_modules/@fontsource/${slug}/files/*-latin*.woff`)
+  // Every family's Hebrew glyphs come from Arimo (lib/fonts/registry.ts).
+  .concat('./node_modules/@fontsource/arimo/files/arimo-hebrew-*.woff')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

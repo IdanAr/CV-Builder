@@ -316,12 +316,40 @@ describe('CoverLetterPanel: an open letter', () => {
     const h = mockHook({ letters: [l] })
     render(<CoverLetterPanel />)
     fireEvent.click(screen.getByRole('button', { name: /^Engineer at Acme Corp/ }))
-    const box = screen.getByRole('region', { name: 'Unverified details' })
+    const box = screen.getByRole('region', { name: 'Before you send this letter' })
     expect(within(box).getByText('number 40 not in cited fact F2')).toBeInTheDocument()
     expect(within(box).getByText('number 3x not in cited fact F5')).toBeInTheDocument()
     for (const name of [/copy/i, /^pdf$/i, /^docx$/i]) expect(screen.getByRole('button', { name })).toBeDisabled()
     fireEvent.click(within(box).getByRole('button', { name: 'Keep this letter' }))
     expect(h.save).toHaveBeenCalledWith(l.id, { pendingApprovals: [] })
+  })
+
+  // The list mixes untraced facts, the editor check's writing points and "the check did not run",
+  // so the heading must be true of all three.
+  it.each([
+    [['number 40 not in cited fact F2'], '1 thing to check in this letter.'],
+    [['The editor check did not run on this letter. Read it closely, then keep it.'], '1 thing to check in this letter.'],
+    [['I am a fast learner: this claim is generic', 'number 3x not in cited fact F5'], '2 things to check in this letter.'],
+  ])('the heading above %j does not claim what the points are about', (pendingApprovals, heading) => {
+    mockHook({ letters: [letter({ pendingApprovals })] })
+    render(<CoverLetterPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^Engineer at Acme Corp/ }))
+    const box = screen.getByRole('region', { name: 'Before you send this letter' })
+    expect(box).toHaveTextContent(`${heading} Edit it if needed, then keep it.`)
+    expect(box).not.toHaveTextContent(/traced to your CV/)
+  })
+
+  it('edits a Hebrew letter right to left and an English one left to right', () => {
+    const he = letter({ id: 'he', content: 'שלום רב, אני מגישה מועמדות.', language: 'en' })
+    mockHook({ letters: [he] })
+    const { unmount } = render(<CoverLetterPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^Engineer at Acme Corp/ }))
+    expect(letterBox()).toHaveAttribute('dir', 'rtl')
+    unmount()
+    mockHook({ letters: [letter()] })
+    render(<CoverLetterPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^Engineer at Acme Corp/ }))
+    expect(letterBox()).toHaveAttribute('dir', 'ltr')
   })
 
   it('repeated reasons and notices each get their own line', () => {
@@ -347,7 +375,7 @@ describe('CoverLetterPanel: an open letter', () => {
     render(<CoverLetterPanel />)
     fireEvent.click(screen.getByRole('button', { name: /^Engineer at Acme Corp/ }))
     expect(screen.getByText('The posting was cut to 10,000 characters.')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Unverified details' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Before you send this letter' })).toBeNull()
   })
 
   it('editing calls save and never setData', () => {
@@ -430,6 +458,43 @@ describe('CoverLetterPanel: Try again', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Analyst at Initech/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(jdBox()).toHaveValue('Suggested posting text.'))
+  })
+})
+
+describe('CoverLetterPanel: while the posting loads', () => {
+  const held = () => {
+    let release!: (v: string | null) => void
+    const postingFor = vi.fn(() => new Promise<string | null>((r) => { release = r }))
+    return { postingFor, release: (v: string | null) => release(v) }
+  }
+
+  it.each([
+    ['Try again', 'failed', ''],
+    ['Write a new version', 'ready', 'Dear team, hello.'],
+  ] as const)('%s shows it is busy and asks for the posting once', async (name, status, content) => {
+    const { postingFor, release } = held()
+    mockHook({ letters: [letter({ status, company: 'Initech', role: 'Analyst', content })], postingFor })
+    render(<CoverLetterPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^Analyst at Initech/ }))
+    fireEvent.click(screen.getByRole('button', { name }))
+    const busy = screen.getByRole('button', { name: 'Opening…' })
+    expect(busy).toBeDisabled()
+    fireEvent.click(busy)
+    expect(postingFor).toHaveBeenCalledTimes(1)
+    release('Initech needs an analyst.')
+    await waitFor(() => expect(jdBox()).toHaveValue('Initech needs an analyst.'))
+  })
+
+  it('going back to the list while it loads stays on the list', async () => {
+    const { postingFor, release } = held()
+    mockHook({ letters: [letter({ status: 'failed', company: 'Initech', role: 'Analyst', content: '' })], postingFor })
+    render(<CoverLetterPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^Analyst at Initech/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All letters' }))
+    await act(async () => { release('Initech needs an analyst.') })
+    expect(screen.getByRole('button', { name: /^Analyst at Initech/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Company')).toBeNull()
   })
 })
 

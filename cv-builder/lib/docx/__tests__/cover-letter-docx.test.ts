@@ -191,6 +191,63 @@ describe('buildCoverLetterDocx', () => {
     expect(core).toContain('Cover Letter - Widget Engineer - Acme Widgets')
   })
 
+  describe.each(['classic', 'accent-edge'] as const)('%s: a Hebrew letter', (design) => {
+    const HE: Partial<CoverLetterRenderInput> = {
+      design, language: 'he', name: 'דנה לוי', date: '21 באוקטובר 2026', recipient: ['Acme Widgets'],
+      subject: 'הנדון: מהנדסת, Acme Widgets',
+      content: 'שלום רב,\n\nעבדתי ב-Acme Widgets במשך **5 שנים**.\n\n- הישג ראשון\n- הישג שני\n\nבברכה,\nדנה',
+    }
+
+    it('makes every paragraph, and every named style it uses, right to left, bar header aside', async () => {
+      const { xml, styles } = await parts({ ...HE, contact: undefined })
+      const ps = paragraphs(xml)
+      expect(ps.length).toBeGreaterThan(7)
+      for (const p of ps) {
+        // Pages moves a right border to the left in a right-to-left paragraph, so this one is
+        // left to right and aligned right.
+        if (p.includes('LetterEdge')) {
+          expect(p).toContain('<w:bidi w:val="false"/>')
+          expect(p).toContain('<w:jc w:val="right"/>')
+          continue
+        }
+        expect(p).toContain('<w:bidi/>')
+        expect(p).not.toContain('<w:jc w:val="left"/>')
+        const id = /<w:pStyle w:val="([^"]+)"\/>/.exec(p)![1]
+        expect(new RegExp(`<w:style [^>]*w:styleId="${id}"[\\s\\S]*?</w:style>`).exec(styles)![0]).toContain('<w:bidi/>')
+      }
+    })
+
+    it('keeps the contact line left to right', async () => {
+      const { xml } = await parts({ ...HE, contact: '+972 50 000 0000 · חיפה' })
+      const line = paragraphs(xml).find((p) => p.includes('+972 50 000 0000'))!
+      expect(line).toContain('<w:bidi w:val="false"/>')
+    })
+
+    it('marks Hebrew runs right to left and leaves Latin runs alone', async () => {
+      const { xml } = await parts(HE)
+      const runs = xml.match(/<w:r>[\s\S]*?<\/w:r>/g)!.filter((r) => /<w:t[ >]/.test(r))
+      for (const r of runs) {
+        const text = /<w:t[^>]*>([^<]*)</.exec(r)![1]
+        if (/[א-ת]/.test(text)) expect(r, text).toContain('<w:rtl/>')
+        if (/[A-Za-z]/.test(text)) expect(r, text).not.toContain('<w:rtl/>')
+      }
+      expect(runs.some((r) => r.includes('>Acme Widgets<'))).toBe(true)
+    })
+  })
+
+  it('a Hebrew accent-edge letter has its bar on the right', async () => {
+    const { xml, styles } = await parts({ design: 'accent-edge', language: 'he', name: 'דנה לוי' })
+    for (const part of [xml, styles]) {
+      expect(part).toMatch(/<w:right w:val="single" w:color="1a7f4b" w:sz="32"/)
+      expect(part).not.toMatch(/<w:left w:val="single"/)
+    }
+  })
+
+  it('an English letter carries no right-to-left markup', async () => {
+    const { xml, styles } = await parts()
+    expect(xml + styles).not.toMatch(/<w:bidi\/>|<w:rtl\/>/)
+  })
+
   it('keeps the bidirectional language only for a he letter', async () => {
     const he = await parts({ language: 'he' })
     expect(he.styles).toMatch(/<w:lang [^>]*w:bidi="he-IL"/)

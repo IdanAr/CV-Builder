@@ -33,12 +33,18 @@ export function ensureHttps(url: string): string {
 /**
  * Renders a rich-text string as a @react-pdf/renderer <Text> element with nested
  * <Text> children for bold/italic/underline runs. Returns null for falsy input.
+ *
+ * `direction: 'rtl'` lays the text out right to left. It is set on every nested
+ * <Text> too: react-pdf does not inherit `direction`, and the layout engine reads
+ * the paragraph's direction from its first, innermost run.
  */
 export function renderPdfRichText(
   text: string | undefined | null,
-  baseStyle?: Style | Style[]
+  baseStyle?: Style | Style[],
+  direction?: 'rtl'
 ): React.ReactNode {
   if (!text) return null
+  const dir = direction ? { direction } : undefined
   // One <Text> block per paragraph: paragraphs stay visually distinct via a
   // real inter-block gap instead of a blank line inside a single <Text> — an
   // empty line there has no glyphs to carry the font and forces a bare, unembedded
@@ -47,12 +53,12 @@ export function renderPdfRichText(
   // without the full paragraph gap.
   const paragraphs = splitParagraphs(text)
   if (paragraphs.length === 0) return null
-  const base: Style[] = Array.isArray(baseStyle) ? baseStyle : baseStyle ? [baseStyle] : []
+  const base: Style[] = [...(Array.isArray(baseStyle) ? baseStyle : baseStyle ? [baseStyle] : []), ...(dir ? [dir] : [])]
   return paragraphs.map((lines, i) => (
     <Text key={i} style={i === 0 ? base : [...base, { marginTop: PARAGRAPH_GAP_PT }]}>
       {lines.map((line, li) => (
-        <Text key={li} style={li === 0 ? undefined : { marginTop: 0 }}>
-          {richTextInlineRuns(line, li > 0 ? '\n' : '')}
+        <Text key={li} style={li === 0 ? dir : { ...dir, marginTop: 0 }}>
+          {richTextInlineRuns(line, li > 0 ? '\n' : '', dir)}
         </Text>
       ))}
     </Text>
@@ -66,13 +72,13 @@ export function renderPdfRichText(
  * a bare '\n' as its own child hits the same base-14 fallback as an empty
  * line, since it carries no glyphs of its own to anchor an embedded font.
  */
-function richTextInlineRuns(line: string, prefix = ''): React.ReactNode {
+function richTextInlineRuns(line: string, prefix = '', dir?: { direction: 'rtl' }): React.ReactNode {
   const runs = parseRichText(line)
   if (runs.length === 1 && !runs[0].bold && !runs[0].italic && !runs[0].underline) {
     return prefix + runs[0].text
   }
   return runs.map((run, i) => {
-    const style: Record<string, string> = {}
+    const style: Record<string, string> = { ...dir }
     if (run.bold) style.fontWeight = 'bold'
     if (run.italic) style.fontStyle = 'italic'
     if (run.underline) style.textDecoration = 'underline'

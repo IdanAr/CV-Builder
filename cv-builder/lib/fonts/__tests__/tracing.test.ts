@@ -117,6 +117,18 @@ describe('serverless font tracing', () => {
     }
   })
 
+  // Every family falls back to Arimo's `hebrew` subset, which is not in SUBSETS.
+  it.each(EXPORT_ROUTES)('%s traces the Hebrew fallback faces', (route) => {
+    const patterns = globsFor(route).map(globToRegExp)
+    for (const weight of WEIGHTS) {
+      for (const style of STYLES) {
+        const target = `./node_modules/@fontsource/arimo/files/arimo-hebrew-${weight}-${style}.woff`
+        expect(existsSync(path.join(process.cwd(), target)), `missing ${target}`).toBe(true)
+        expect(patterns.some(rx => rx.test(target)), `${route}: no traced glob matches ${target}`).toBe(true)
+      }
+    }
+  })
+
   it('the traced files exist on disk under the names the registry expects', () => {
     for (const { slug } of Object.values(FONT_SUBSTITUTES)) {
       for (const subset of SUBSETS) {

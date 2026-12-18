@@ -107,6 +107,72 @@ describe('CoverLetterPdfTemplate', () => {
     expect(lineText.join('')).not.toMatch(/[֐-׿][a-z][֐-׿]/)
   })
 
+  describe.each(['classic', 'accent-edge'] as const)('%s design, Hebrew letter', (design) => {
+    const A4_WIDTH = 595.28
+    const MARGIN = 72
+    const HE: Partial<CoverLetterRenderInput> = {
+      design,
+      language: 'he',
+      name: 'דנה לוי',
+      contact: 'dana@example.com · 050-0000000',
+      date: '21 באוקטובר 2026',
+      recipient: ['Acme Corp'],
+      subject: 'הנדון: מהנדסת, Acme Corp',
+      content: 'שלום רב,\n\nעבדתי קודם ב-Acme Corp ואחר כך **בחברה אחרת**.\nשורה שנייה.\n\n- הישג ראשון\n- הישג שני\n\nבברכה,\nדנה',
+      accentColor: '#1a7f4b',
+    }
+    const rows = (runs: GlyphRun[]) => {
+      const byY = new Map<number, GlyphRun[]>()
+      for (const r of runs.filter((r) => r.str.trim())) byY.set(Math.round(r.y), [...(byY.get(Math.round(r.y)) ?? []), r])
+      return [...byY.entries()].sort((a, b) => b[0] - a[0]).map(([, rs]) => rs)
+    }
+
+    it('starts every line after the header at the right margin', async () => {
+      const { runs } = await render(HE)
+      const lines = rows(runs).slice(2)
+      expect(lines.length).toBeGreaterThanOrEqual(9)
+      for (const line of lines) {
+        const right = Math.max(...line.map((r) => r.x + r.width))
+        expect(Math.abs(right - (A4_WIDTH - MARGIN)), line.map((r) => r.str).join('|')).toBeLessThan(6)
+      }
+    })
+
+    it('orders a mixed line right to left: the Hebrew before a company name sits to its right', async () => {
+      const { runs } = await render(HE)
+      const line = rows(runs).find((rs) => rs.some((r) => /Acme/.test(r.str)) && rs.some((r) => /עבדתי|יתדבע/.test(r.str)))!
+      expect(line).toBeDefined()
+      const x = (re: RegExp) => line.find((r) => re.test(r.str))!.x
+      expect(x(/עבדתי|יתדבע/)).toBeGreaterThan(x(/Acme/))
+      expect(x(/Acme/)).toBeGreaterThan(x(/אחרת|תרחא/))
+    })
+
+    it('puts each bullet to the right of its text', async () => {
+      const { runs } = await render(HE)
+      const bullets = runs.filter((r) => r.str.includes('•'))
+      expect(bullets).toHaveLength(2)
+      for (const b of bullets) {
+        const text = runs.filter((r) => r !== b && r.str.trim() && Math.abs(r.y - b.y) < 1)
+        expect(text.length).toBeGreaterThan(0)
+        for (const t of text) expect(t.x + t.width).toBeLessThanOrEqual(b.x + 0.5)
+      }
+    })
+
+    it('keeps the contact line in its own order, Hebrew city included', async () => {
+      const { runs } = await render({ ...HE, contact: '+972 50 000 0000 · חיפה · https://dana.dev' })
+      const line = rows(runs).find((rs) => rs.some((r) => r.str.includes('dana.dev')))!
+      expect(line.sort((a, b) => a.x - b.x).map((r) => r.str).join('').replace(/\s+/g, '')).toMatch(/^\+972500000000·.*·https:\/\/dana\.dev$/)
+    })
+
+    if (design === 'accent-edge') {
+      it('draws the accent bar on the right', async () => {
+        const { buffer } = await render(HE)
+        const bar = (await borderBoxes(buffer)).find((b) => b.color === '#1a7f4b' && b.h > b.w)!
+        expect(bar).toBeDefined()
+        expect(bar.x + bar.w).toBeCloseTo(A4_WIDTH - MARGIN, 0)
+      })
+    }
+  })
+
   describe.each(['classic', 'accent-edge'] as const)('%s design', (design) => {
     it('reads name, contact, date, recipient, subject, greeting, body, sign-off in order', async () => {
       const { runs } = await render({

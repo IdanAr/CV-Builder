@@ -17,6 +17,7 @@ import type { CoverLetterNotes, CreateCoverLetterInput } from '@/lib/schemas/cov
 import { useCoverLetters } from './use-cover-letters'
 import { useLetterDeletion } from './use-letter-deletion'
 import { resolveDesign, type LetterDesign } from '@/lib/coverletter/design'
+import { textLanguage } from '@/lib/coverletter/direction'
 import { DesignPicker } from './DesignPicker'
 import { LetterList, letterCompany, letterDate, letterTitle } from './LetterList'
 import { LetterNotes } from './LetterNotes'
@@ -119,7 +120,7 @@ function situationLine(gap: DetectedGap): string {
 const LETTER_TEXT = 'w-full whitespace-pre-wrap break-words border px-4 py-3 text-sm leading-relaxed'
 
 /** One auto-growing textarea for the letter, edited where it was written. */
-function LetterEditor({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+function LetterEditor({ id, value, dir, onChange }: { id: string; value: string; dir: 'ltr' | 'rtl'; onChange: (v: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -132,6 +133,7 @@ function LetterEditor({ id, value, onChange }: { id: string; value: string; onCh
     <textarea
       ref={ref}
       id={id}
+      dir={dir}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       maxLength={CONTENT_MAX}
@@ -351,13 +353,15 @@ function OpenLetter({
   onFlush: ReturnType<typeof useCoverLetters>['flush']
   onBack: () => void
   /** Opens the new-letter form from this letter's job; Try again and Write a new version both use it. */
-  onRetry: (letter: CoverLetterView) => void
+  onRetry: (letter: CoverLetterView) => Promise<void>
 }) {
   const id = useId()
   const [notes, setNotes] = useState<CoverLetterNotes>(letter.notes ?? {})
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState<'docx' | 'pdf' | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+  // The form opens once the posting has been read; a second click would reopen it over what was typed.
+  const [opening, setOpening] = useState(false)
   const templateId = useResumeEditorStore((s) => s.meta.templateId)
   const design = resolveDesign(letter.design, templateId)
 
@@ -365,10 +369,20 @@ function OpenLetter({
   const hasLetter = letter.content.trim().length > 0
   const canExport = hasLetter && approvals.length === 0
 
+  async function openAgain(from: CoverLetterView) {
+    if (opening) return
+    setOpening(true)
+    try {
+      await onRetry(from)
+    } finally {
+      setOpening(false)
+    }
+  }
+
   function writeAgain() {
     saveNotes()
     // The notes as they stand in the form, including an edit that has not been blurred yet.
-    onRetry({ ...letter, notes: { ...(letter.notes ?? {}), ...notes } })
+    void openAgain({ ...letter, notes: { ...(letter.notes ?? {}), ...notes } })
   }
 
   function saveNotes() {
@@ -441,9 +455,9 @@ function OpenLetter({
         <div className="space-y-3">
           <ErrorBanner>{letter.error || 'This letter could not be written.'}</ErrorBanner>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => onRetry(letter)}>
-              <RotateCcw aria-hidden="true" className="h-4 w-4" />
-              Try again
+            <Button size="sm" onClick={() => openAgain(letter)} disabled={opening}>
+              {opening ? <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" /> : <RotateCcw aria-hidden="true" className="h-4 w-4" />}
+              {opening ? 'Opening…' : 'Try again'}
             </Button>
             <p className="text-xs text-fg-muted">Starts a new letter with the same posting, company, role and notes.</p>
           </div>
@@ -486,14 +500,13 @@ function OpenLetter({
           </div>
 
           {approvals.length > 0 && (
-            <div role="region" aria-label="Unverified details" className="rounded-card border border-border-attention bg-surface-attention p-3">
+            <div role="region" aria-label="Before you send this letter" className="rounded-card border border-border-attention bg-surface-attention p-3">
               <p className="flex items-start gap-2 text-sm text-fg-attention">
                 <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                {approvals.length === 1
-                  ? '1 detail could not be traced to your CV. Check it, edit the letter if needed, then keep it.'
-                  : `${approvals.length} details could not be traced to your CV. Check them, edit the letter if needed, then keep it.`}
+                {/* Untraced facts, the editor check's points, or a check that did not run: true of all three. */}
+                {`${approvals.length} ${approvals.length === 1 ? 'thing' : 'things'} to check in this letter. Edit it if needed, then keep it.`}
               </p>
-              <ul className="mt-2 list-disc space-y-1 pl-10 text-xs text-fg-attention" aria-label="Details to check">
+              <ul className="mt-2 list-disc space-y-1 pl-10 text-xs text-fg-attention" aria-label="Things to check">
                 {approvals.map((reason, i) => <li key={`${i}-${reason}`}>{reason}</li>)}
               </ul>
               <div className="mt-3 pl-6">
@@ -513,7 +526,12 @@ function OpenLetter({
             </ul>
           )}
 
-          <LetterEditor id={`${id}-output`} value={letter.content} onChange={(v) => onSave(letter.id, { content: v })} />
+          <LetterEditor
+            id={`${id}-output`}
+            value={letter.content}
+            dir={textLanguage(letter.content, letter.language) === 'he' ? 'rtl' : 'ltr'}
+            onChange={(v) => onSave(letter.id, { content: v })}
+          />
           <p className="text-xs text-fg-muted">Saves as you type.</p>
         </>
       )}
@@ -531,9 +549,9 @@ function OpenLetter({
       {/* Kept quiet on purpose: every new version is a full AI run. */}
       {letter.status === 'ready' && (
         <div className="space-y-1 pt-1">
-          <Button size="xs" variant="ghost" onClick={writeAgain} className="-ml-2.5">
-            <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-            Write a new version
+          <Button size="xs" variant="ghost" onClick={writeAgain} disabled={opening} className="-ml-2.5">
+            {opening ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />}
+            {opening ? 'Opening…' : 'Write a new version'}
           </Button>
           <p className="text-xs text-fg-muted">Opens the form with this job and your notes. This letter stays as it is.</p>
         </div>
@@ -557,6 +575,8 @@ export function CoverLetterPanel() {
   // Deletes wait out an undo window, like deleting a CV.
   const { hidden, requestDelete: requestLetterDelete } = useLetterDeletion(remove)
   const formKey = useRef(0)
+  // Bumped when the user moves elsewhere, so a posting that arrives late does not pull them back.
+  const visit = useRef(0)
 
   const situation = useMemo(() => detectGaps(data, thisMonth()).map(situationLine), [data])
 
@@ -589,7 +609,9 @@ export function CoverLetterPanel() {
   async function retry(letter: CoverLetterView) {
     // Lists never carry the posting; a failed letter's own read does. Failing
     // that, a job-search letter can reuse the suggested posting of its job.
+    const from = visit.current
     const own = await postingFor(letter.id)
+    if (visit.current !== from) return
     const suggested = suggestedPosting && suggestedPosting.scrapedJobId === letter.scrapedJobId ? suggestedPosting.jobText : ''
     const posting = own ?? suggested
     openForm({
@@ -611,7 +633,10 @@ export function CoverLetterPanel() {
   }
 
   const hasSomething = visible.length > 0 || suggestedPosting !== null
-  const toList = () => setView({ kind: 'list' })
+  const toList = () => {
+    visit.current += 1
+    setView({ kind: 'list' })
+  }
 
   let body: React.ReactNode
   if (loading) {

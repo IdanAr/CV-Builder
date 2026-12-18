@@ -295,6 +295,48 @@ describe('writeCoverLetterWithCritique', () => {
     expect((await run()).letter.greeting).toBe('Dear Globex Hiring Team,')
   })
 
+  describe('a Hebrew letter', () => {
+    const hebrew: WrittenLetter = {
+      plan: PLAN,
+      letter: {
+        greeting: 'Dear Globex Hiring Team,',
+        paragraphs: [[{ text: Array.from({ length: 40 }, () => 'דיווח ברור עוזר לאנשים להחליט מהר ובנחת.').join(' '), facts: [], quotes: [], bullet: false }]],
+        signOff: 'Dana Levi',
+      },
+    }
+    const write = async (notes?: { hiringManager: string }) => {
+      mockParse.mockReset()
+      mockParse.mockResolvedValue(reply(hebrew))
+      mockParse.mockResolvedValueOnce(planReply).mockResolvedValueOnce(letterReply(hebrew)).mockResolvedValueOnce(critiqueReply())
+      return run({ notes }, HEBREW_POSTING)
+    }
+
+    it('opens and closes in Hebrew, and asks the writer for the Hebrew greeting', async () => {
+      const result = await write()
+      expect(result.letter.greeting).toBe('שלום לצוות הגיוס של Globex,')
+      expect(result.letter.signOff).toBe('בברכה,\nDana Levi')
+      expect(JSON.stringify(mockParse.mock.calls[0])).toContain('שלום לצוות הגיוס של Globex,')
+    })
+
+    it('replaces an English closing word, and keeps a Hebrew one', async () => {
+      hebrew.letter.signOff = 'Best regards,\nDana Levi'
+      expect((await write()).letter.signOff).toBe('בברכה,\nDana Levi')
+      hebrew.letter.signOff = 'בכבוד רב,\nDana Levi'
+      expect((await write()).letter.signOff).toBe('בכבוד רב,\nDana Levi')
+      hebrew.letter.signOff = 'Dana Levi'
+    })
+
+    it('greets a named hiring manager in Hebrew', async () => {
+      expect((await write({ hiringManager: 'דנה כהן' })).letter.greeting).toBe('שלום דנה כהן,')
+    })
+
+    it('keeps the English greeting when the letter itself came out in English', async () => {
+      mockParse.mockResolvedValue(reply(clean))
+      mockParse.mockResolvedValueOnce(planReply).mockResolvedValueOnce(letterReply(clean)).mockResolvedValueOnce(critiqueReply())
+      expect((await run({}, HEBREW_POSTING)).letter.greeting).toBe('Dear Globex Hiring Team,')
+    })
+  })
+
   it('detects the language from the text of the posting, not from its markup', async () => {
     const html = {
       ...POSTING,

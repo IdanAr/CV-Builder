@@ -48,9 +48,22 @@ describe('letterExportInput', () => {
     expect(letterExportInput(letter({ design: 'accent-edge' }), { data, meta: meta() }, NOW).design).toBe('accent-edge')
   })
 
+  // The stored language comes from the posting, and an imported letter is always stored as 'en'.
+  it('takes the language from the text being exported, so date, subject and direction match it', () => {
+    const resume = { data: {}, meta: {} } as never
+    const now = new Date('2026-10-21T00:00:00Z')
+    const he = letterExportInput(letter({ language: 'en', content: 'שלום רב, אני מגישה מועמדות.' }), resume, now)
+    expect(he.language).toBe('he')
+    expect(he.subject).toMatch(/^הנדון: /)
+    expect(he.date).toContain('אוקטובר')
+    const en = letterExportInput(letter({ language: 'he', content: 'Dear team, I am applying.' }), resume, now)
+    expect(en.language).toBe('en')
+    expect(en.subject).toMatch(/^Re: /)
+  })
+
   it('passes fonts, accent and font scale from the CV meta and the language from the letter', () => {
     const input = letterExportInput(
-      letter({ language: 'he' }),
+      letter({ language: 'he', content: 'שלום רב, אני מגישה מועמדות.' }),
       { data, meta: meta({ fontFamily: 'Heebo', headerFontFamily: 'Rubik', accentColor: '#112233', fontScale: 1.1 }) },
       NOW,
     )

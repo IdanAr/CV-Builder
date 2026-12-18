@@ -18,9 +18,9 @@ import {
   callStructured,
   CutOffError,
   explainedIn,
+  frameLetter,
   gateSituation,
   greetingFor,
-  signOffFor,
   situationIssues,
   worthARefine,
   type CoverLetterRun,
@@ -66,12 +66,12 @@ export async function writeCoverLetterWithCritique(
   const sheet = buildFactSheet(data)
   const factSheet = renderFactSheet(sheet)
   const name = sheet.candidateName ?? ''
-  const greeting = greetingFor(posting, opts.notes)
+  const greeting = greetingFor(posting, opts.notes, detectLanguage(posting.text))
   const gaps = detectGaps(data, today)
   const allowed = situationAllowed(gaps, opts.notes)
   const required = allowed && situationRequired(gaps, opts.notes)
   const base = buildWritePrompt({ factSheet, posting, role: input.role, greeting, candidateName: name, notes: opts.notes, gaps, situationAllowed: allowed, today })
-  const settle = (w: WrittenLetter): WrittenLetter => ({ ...w, plan: gateSituation(w.plan, allowed), letter: { ...w.letter, greeting, signOff: signOffFor(w.letter.signOff, name) } })
+  const settle = (w: WrittenLetter): WrittenLetter => ({ ...w, plan: gateSituation(w.plan, allowed), letter: frameLetter(w.letter, { posting, notes: opts.notes, name }) })
   const check = (w: WrittenLetter) => [
     ...verifyLetter({ letter: w.letter, sheet, jobText: posting.text, company: posting.company, role: input.role, today, sparse: w.plan.sparse }),
     ...situationIssues(w.plan, required, explainedIn(opts.notes)),
