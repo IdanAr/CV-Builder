@@ -7,7 +7,7 @@
 // email support and hope. These are the product half of that promise.
 import { ObjectId } from 'mongodb'
 import dbConnect from '@/lib/db'
-import clientPromise from '@/lib/mongodb'
+import getMongoClient from '@/lib/mongodb'
 import Resume from '@/models/Resume'
 import Application from '@/models/Application'
 import ApplicationActivity from '@/models/ApplicationActivity'
@@ -87,7 +87,7 @@ export async function exportUserData(
 async function linkedProviders(userId: string): Promise<string[]> {
   const oid = toObjectId(userId)
   if (!oid) return []
-  const db = (await clientPromise).db()
+  const db = (await getMongoClient()).db()
   const accounts = await db.collection('accounts').find({ userId: oid }).project({ provider: 1 }).toArray()
   return accounts.map((a) => String(a.provider))
 }
@@ -115,7 +115,7 @@ export type UnlinkResult = { ok: true } | { ok: false; code: 'NOT_LINKED' | 'LAS
 export async function unlinkProvider(userId: string, provider: string): Promise<UnlinkResult> {
   const oid = toObjectId(userId)
   if (!oid) return { ok: false, code: 'NOT_LINKED' }
-  const accounts = (await clientPromise).db().collection('accounts')
+  const accounts = (await getMongoClient()).db().collection('accounts')
 
   const linked = await linkedProviders(userId)
   if (!linked.includes(provider)) return { ok: false, code: 'NOT_LINKED' }
@@ -162,7 +162,7 @@ export async function deleteUserAccount(userId: string): Promise<DeletionSummary
   // behind for a deleted account.
   const oid = toObjectId(userId)
   if (oid) {
-    const db = (await clientPromise).db()
+    const db = (await getMongoClient()).db()
     summary.linkedAccounts = (await db.collection('accounts').deleteMany({ userId: oid })).deletedCount ?? 0
     summary.sessions = (await db.collection('sessions').deleteMany({ userId: oid })).deletedCount ?? 0
     summary.user = (await db.collection('users').deleteOne({ _id: oid })).deletedCount ?? 0

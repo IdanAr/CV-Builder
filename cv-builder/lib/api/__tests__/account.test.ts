@@ -55,7 +55,7 @@ const usersCollection = {
 }
 
 vi.mock('@/lib/mongodb', () => ({
-  default: Promise.resolve({
+  default: async () => ({
     db: () => ({
       collection: (name: string) =>
         ({ accounts: accountsCollection, sessions: sessionsCollection, users: usersCollection })[name],

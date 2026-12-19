@@ -1,11 +1,13 @@
 import NextAuth from 'next-auth'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
-import clientPromise from '@/lib/mongodb'
+import getMongoClient from '@/lib/mongodb'
 import { authConfig } from '@/auth.config'
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  adapter: MongoDBAdapter(clientPromise),
+  // A function, not a promise: the adapter calls it per operation, so a
+  // database that was unreachable earlier is retried on the next sign-in.
+  adapter: MongoDBAdapter(getMongoClient),
   callbacks: {
     ...authConfig.callbacks,
     session({ session, token }) {
