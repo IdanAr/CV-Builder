@@ -26,7 +26,7 @@ const accounts = {
 }
 
 vi.mock('@/lib/mongodb', () => ({
-  default: Promise.resolve({ db: () => ({ collection: () => accounts }) }),
+  default: async () => ({ db: () => ({ collection: () => accounts }) }),
 }))
 vi.mock('@/lib/db', () => ({ default: vi.fn(async () => undefined) }))
 for (const m of ['Resume', 'Application', 'ApplicationActivity', 'BoardConfig', 'JobSearchProfile', 'JobSearchRule', 'ScrapedJob', 'AiCache']) {
