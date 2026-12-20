@@ -7,7 +7,7 @@ import { connectMemoryMongo, disconnectMemoryMongo, clearMemoryMongo } from '@/t
 import { FIXTURE_CV } from './fixture-cv'
 
 const { mockWrite } = vi.hoisted(() => ({ mockWrite: vi.fn() }))
-vi.mock('../write-with-critique', () => ({ writeCoverLetterWithCritique: mockWrite }))
+vi.mock('../classic', () => ({ writeClassicCoverLetter: mockWrite }))
 
 let runCoverLetterJob: typeof import('../job')['runCoverLetterJob']
 let CoverLetter: typeof import('@/models/CoverLetter')['default']
