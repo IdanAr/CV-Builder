@@ -1,13 +1,13 @@
 // lib/ai/cover-letter/job.ts
 // The background job that writes one cover letter. The create route stores a
 // "writing" record and enqueues this (lib/ai/cover-letter/queue.ts); the
-// writer takes ~45-53 s, longer than a request should wait. The job never
+// writer takes tens of seconds, longer than a request should wait. The job never
 // touches the ScrapedJob a letter links to; scrapedJobId is only a link back.
 import dbConnect from '@/lib/db'
 import CoverLetter from '@/models/CoverLetter'
 import Resume from '@/models/Resume'
+import { writeClassicCoverLetter } from './classic'
 import type { ProgressStep } from './pipeline'
-import { writeCoverLetterWithCritique } from './write-with-critique'
 
 export type JobOutcome = 'written' | 'already-started' | 'gone' | 'failed'
 
@@ -51,7 +51,7 @@ export async function runCoverLetterJob(
     const resume = await Resume.findOne({ _id: letter.resumeId, userId }).lean()
     if (!resume) return 'gone'
 
-    const run = await writeCoverLetterWithCritique(
+    const run = await writeClassicCoverLetter(
       resume.data,
       { company: letter.company, role: letter.role, jobText: letter.jobText },
       {

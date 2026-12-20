@@ -4,7 +4,7 @@
 //
 //   npx tsx scripts/cover-letter-eval/eval.ts fixtures                 # snapshot CVs and postings (reads MongoDB, read-only)
 //   npx tsx scripts/cover-letter-eval/eval.ts generate baseline 2      # N letters per pair with the current pipeline
-//       [--variant baseline|a|b] [--model <id>] [--budget N | --effort low|medium|high] [--no-thinking] [--notes] [--only s01,s03]  # the new writer (a), its split-critique variant (b)
+//       [--variant baseline|a|b|classic] [--model <id>] [--budget N | --effort low|medium|high] [--no-thinking] [--notes] [--only s01,s03]  # the planned writer (a), its split-critique variant (b), the app's writer (classic)
 //   npx tsx scripts/cover-letter-eval/eval.ts score baseline           # deterministic checks + LLM judge
 //   npx tsx scripts/cover-letter-eval/eval.ts negatives baseline       # judge sanity check on known-bad letters
 //   npx tsx scripts/cover-letter-eval/eval.ts report baseline          # markdown summary
@@ -74,6 +74,7 @@ import {
 } from './narration'
 import { HUMAN_READ_TARGET, buildHumanRead, checkSheet, parseAnswers, scoreHumanRead, type HumanReadKeyItem } from './human-read'
 import { writeCoverLetterB } from './variant-b'
+import { writeClassicCoverLetter } from '@/lib/ai/cover-letter/classic'
 import { EVAL_PAIRS, EVAL_SET_VERSION, GAP_VARIANT_END_DATE, NOTES, type EvalPair } from './pairs'
 import { SYNTHETIC_CVS } from './synthetic-cvs'
 import { buildJudgePrompt, JUDGE_CRITERIA, NA_ALLOWED, RUBRIC_VERSION, type JudgeCriterionId } from './rubric'
@@ -122,6 +123,9 @@ interface Generated {
   error?: string
   /** Pipeline variant ('baseline' when absent) and model, for runs of the new writer. */
   variant?: Variant
+  /** The classic writer's letter before the fact check, and the corrections made to it. */
+  draft?: string
+  fixes?: { quote: string; reason: string; replacement: string }[]
   model?: string
   issues?: VerifyIssue[]
   firstIssues?: VerifyIssue[]
@@ -131,7 +135,7 @@ interface Generated {
   notices?: string[]
 }
 
-type Variant = 'baseline' | 'a' | 'b'
+type Variant = 'baseline' | 'a' | 'b' | 'classic'
 
 interface GenerateOptions {
   variant: Variant
@@ -331,6 +335,9 @@ async function generate(label: string, samples: number, opts: GenerateOptions = 
       if (opts.variant === 'baseline') {
         const out = await callLog.run(calls, () => generateCoverLetter(c.resume, c.jobText, { companyName: c.company, roleName: c.role }))
         result = { caseId: c.id, sample, content: out.content, pendingApprovals: out.pendingApprovals, calls, ms: Date.now() - started }
+      } else if (opts.variant === 'classic') {
+        const run = await callLog.run(calls, () => writeClassicCoverLetter(c.resume, posting, writeOpts))
+        result = { caseId: c.id, sample, content: run.content, pendingApprovals: run.pendingApprovals, calls, ms: Date.now() - started, variant: opts.variant, model: opts.model, reviewed: run.reviewed, notices: run.notices, draft: run.draft, fixes: run.fixes }
       } else {
         const write = opts.variant === 'a' ? writeCoverLetter : writeCoverLetterB
         const run = await callLog.run(calls, () => write(c.resume, posting, writeOpts))
@@ -1116,7 +1123,7 @@ async function main() {
   if (command === 'fixtures') return buildFixtures()
   if (command === 'generate') {
     const variant = (flag('--variant') ?? 'baseline') as Variant
-    if (!['baseline', 'a', 'b'].includes(variant)) throw new Error(`Unknown variant ${variant}`)
+    if (!['baseline', 'a', 'b', 'classic'].includes(variant)) throw new Error(`Unknown variant ${variant}`)
     const budget = flag('--budget')
     const effort = flag('--effort') as 'low' | 'medium' | 'high' | undefined
     const off = argv.includes('--no-thinking')

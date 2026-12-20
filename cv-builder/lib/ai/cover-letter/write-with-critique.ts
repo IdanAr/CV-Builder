@@ -1,5 +1,6 @@
 // lib/ai/cover-letter/write-with-critique.ts
-// The cover letter writer the app uses ("variant B" in the eval): the plan,
+// Eval only ("variant B"): the app uses classic.ts since the owner preferred
+// that writer in two blind reads. Here the plan,
 // the letter and a critique are separate calls, then at most one refine if
 // the critique or the verifier found problems. A separate critique catches
 // what an in-call self-review misses (spec 6.3, 9). Whatever still fails

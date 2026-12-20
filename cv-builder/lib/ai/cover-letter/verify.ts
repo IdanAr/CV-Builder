@@ -120,6 +120,26 @@ function guardCovered(term: string, cvText: string, abbreviations: Set<string>, 
   return (SYNONYMS[base] ?? []).some((long) => cvText.includes(long))
 }
 
+/**
+ * Figures and skill terms in a plain-text letter that neither the CV nor the
+ * other known texts (company, role, the candidate's notes) contain: the
+ * hallucination guard, minus the short forms guardCovered explains.
+ */
+export function unsupportedTerms(input: { text: string; sheet: FactSheet; known: string[] }): string[] {
+  const { sheet, known } = input
+  const raw = [renderFactSheet(sheet), ...known].join('\n')
+  // "12M$" in a CV is the letter's "$12M".
+  const moved = [...raw.matchAll(/(\d[\d.,]*[kmb]?)\s?\$/gi)].map((m) => '$' + m[1])
+  const source = [raw, ...moved].join('\n')
+  const abbreviations = new Set(
+    [...sheet.facts.map((f) => f.source.title ?? ''), ...sheet.knownNames.map((k) => parentheticalAliases(k.name).base)]
+      .map(initials)
+      .filter((a) => a.length >= 3),
+  )
+  // Possessives are dropped first, so "ACME's" is checked as "ACME".
+  return detectHallucinations(source, input.text.replace(/['’]s\b/g, '')).filter((term) => !guardCovered(term, source.toLowerCase(), abbreviations, []))
+}
+
 /** The few words after "{company}'s" (or a short form, "Acme's" for "Acme Israel"), or null when there is no such possessive. */
 function possessiveAfter(text: string, company: string): string | null {
   const forms = [...new Set([company.trim(), ...nameVariants(company)])].filter(Boolean)
