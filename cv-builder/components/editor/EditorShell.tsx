@@ -15,6 +15,10 @@ import { AtsScorePanel } from '@/components/ats/AtsScorePanel'
 import { CoverLetterPanel } from '@/components/coverletter/CoverLetterPanel'
 import { EditorErrorBoundary } from './EditorErrorBoundary'
 import { EditorTopBar } from './EditorTopBar'
+import { useClaimReview } from './use-claim-review'
+import { useCvFavorites } from '@/components/cvs/use-cv-favorites'
+import { focusClaimField } from '@/lib/claims/focus-field'
+import { Badge } from '@/components/ui/Badge'
 import { toast } from '@/lib/stores/toast.store'
 import type { ExportMode } from '@/lib/export-mode'
 import type { ResumeData, ResumeMeta } from '@/lib/schemas/resume.zod'
@@ -64,11 +68,17 @@ export interface EditorShellProps {
   title: string
   data: ResumeData
   meta: ResumeMeta
+  /** Phrases AI added to this CV that the user has not checked yet. */
+  claims?: string[]
+  /** Pinned to the top of the CV library. */
+  isFavorite?: boolean
   /** Tab to open on, already validated by the page from `?tab=`. */
   initialTab?: EditorTab
 }
 
-export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }: EditorShellProps) {
+const NO_CLAIMS: string[] = []
+
+export function EditorShell({ resumeId, title, data, meta, claims = NO_CLAIMS, isFavorite = false, initialTab = 'edit' }: EditorShellProps) {
   const [activeTab, setActiveTab] = useState<Tab>(initialTab)
   const [previewExpanded, setPreviewExpanded] = useState(false)
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH)
@@ -105,6 +115,11 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
   const saveError = useResumeEditorStore((s) => s.saveError)
   const hydrate = useResumeEditorStore((s) => s.hydrate)
   const pendingFocus = useResumeEditorStore((s) => s.pendingFocus)
+  const requestFocus = useResumeEditorStore((s) => s.requestFocus)
+  // Held here, not in the preview: on a phone the preview unmounts while the
+  // user edits, and the review must not start over.
+  const review = useClaimReview(resumeId, claims, data)
+  const { overrides: favorites, setFavorite, pendingSaves } = useCvFavorites()
 
   useEffect(() => {
     hydrate(resumeId, title, data, meta)
@@ -272,12 +287,17 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
   async function handleLeaveEditor(e: React.MouseEvent<HTMLAnchorElement>) {
     // Let the browser handle modifier-clicks (new tab/window) untouched.
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
-    if (!isDirty && !saveError) return
+    // The library reads the star from the server, so let its save land first.
+    const favoriteSaves = pendingSaves()
+    if (!isDirty && !saveError && !favoriteSaves) return
     e.preventDefault()
     if (isLeaving) return
     setIsLeaving(true)
     try {
-      await flushSave()
+      await favoriteSaves
+      // Read again: the user may have typed while the star was saving.
+      const now = useResumeEditorStore.getState()
+      if (now.isDirty || now.saveError) await flushSave()
       router.push('/dashboard/cvs')
     } catch {
       if (window.confirm("Your latest changes couldn't be saved. Leave anyway and lose them?")) {
@@ -286,6 +306,15 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
     } finally {
       setIsLeaving(false)
     }
+  }
+
+  function handleEditClaim() {
+    const [target] = review.targets
+    if (!target || review.active === null) return
+    setPreviewExpanded(false)
+    // Opens the Edit tab and the right section; the effect on pendingFocus does the switching.
+    requestFocus(target.section)
+    focusClaimField(target.raw, review.active)
   }
 
   // Shared between the desktop side-by-side layout and the mobile
@@ -364,6 +393,8 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
               expandable={showExpandToggle}
               expanded={previewExpanded}
               onToggleExpand={() => setPreviewExpanded((v) => !v)}
+              review={review}
+              onEditClaim={handleEditClaim}
             /></EditorErrorBoundary>
         </div>
       </>
@@ -385,6 +416,9 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
       <h1 className="sr-only">{storeTitle ? `Editing ${storeTitle}` : 'CV editor'}</h1>
 
       <EditorTopBar
+        resumeId={resumeId}
+        isFavorite={favorites.get(resumeId) ?? isFavorite}
+        onFavorite={(value) => setFavorite(resumeId, useResumeEditorStore.getState().title, value)}
         onLeave={handleLeaveEditor}
         onExport={handleExport}
         onJsonExport={handleJsonExport}
@@ -430,6 +464,12 @@ export function EditorShell({ resumeId, title, data, meta, initialTab = 'edit' }
                 }`}
               >
                 Preview
+                {review.open.length > 0 && (
+                  <Badge tone="attention" className="ml-2 align-middle">
+                    {review.open.length}
+                    <span className="sr-only">{review.open.length === 1 ? ' AI claim' : ' AI claims'} to check</span>
+                  </Badge>
+                )}
               </button>
             </div>
 

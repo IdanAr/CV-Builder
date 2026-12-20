@@ -273,7 +273,7 @@ cv-builder/
 ├── components/
 │   ├── shell/                               # AppShell, SidebarNav, SidebarUserMenu (collapsible sidebar, drawer below 768px)
 │   ├── overview/                            # Overview page: NeedsYou, PipelineStrip, RecentCvs, FirstRun
-│   ├── cvs/                                 # CV library: CvLibrary, CvTable, CvCards, CvThumbnail
+│   ├── cvs/                                 # CV library: CvLibrary, CvTable, CvCards, CvThumbnail, FavoriteButton
 │   ├── editor/                              # EditorShell, EditTab, DesignPanel, PreviewTab, forms/
 │   ├── templates/                           # HTML/CSS live-preview templates (5 templates) + RichText
 │   ├── ats/                                 # AtsScorePanel, AtsFixReviewPanel

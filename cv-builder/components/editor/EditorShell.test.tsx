@@ -601,6 +601,29 @@ describe('EditorShell export flushes pending changes first', () => {
     expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true)
   })
 
+  it('saves the favorite star, and waits for it before going back to the library', async () => {
+    let release: (v: unknown) => void = () => {}
+    const fetchMock = vi.fn(() => new Promise((resolve) => { release = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    routerMock.push.mockClear()
+    render(<EditorShell resumeId="r1" title="CV" data={{}} meta={defaultMeta} isFavorite />)
+
+    const star = screen.getByRole('button', { name: 'Favorite CV' })
+    expect(star).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(star)
+    expect(star).toHaveAttribute('aria-pressed', 'false')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/resumes/r1',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ isFavorite: false }) })
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: /my cvs/i }))
+    expect(routerMock.push).not.toHaveBeenCalled()
+    await act(async () => release({ ok: true }))
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith('/dashboard/cvs'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('navigates normally without intercepting when there is nothing unsaved', async () => {
     routerMock.push.mockClear()
     render(<EditorShell resumeId="r1" title="CV" data={{}} meta={defaultMeta} />)
@@ -908,5 +931,21 @@ describe('EditorShell — preserved capabilities (characterization)', () => {
       expect(Object.keys(parsed).sort()).toEqual(['data', 'meta'])
       expect(parsed.meta.templateId).toBe('classic')
     })
+  })
+})
+
+describe('EditorShell: AI claims on a phone', () => {
+  const data = { basics: { summary: 'Sold to B2B firms' } }
+
+  it('shows on the Preview switch how many claims are waiting', () => {
+    setViewport(true)
+    render(<EditorShell resumeId="r1" title="CV" data={data} meta={defaultMeta} claims={['b2b']} />)
+    expect(screen.getByRole('tab', { name: /^Preview/ })).toHaveTextContent('1 AI claim to check')
+  })
+
+  it('shows no counter when there is nothing to check', () => {
+    setViewport(true)
+    render(<EditorShell resumeId="r1" title="CV" data={data} meta={defaultMeta} />)
+    expect(screen.getByRole('tab', { name: 'Preview' })).toHaveTextContent(/^Preview$/)
   })
 })

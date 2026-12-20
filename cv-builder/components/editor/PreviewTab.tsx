@@ -7,6 +7,9 @@ import { usePdfPagination } from '@/lib/hooks/use-pdf-pagination'
 import { resolveAnchorTops, type ResolvedBreak } from '@/lib/preview-anchor'
 import { PreviewEditOverlay } from './PreviewEditOverlay'
 import { PreviewToolbar } from './PreviewToolbar'
+import { ClaimReviewBar } from './ClaimReviewBar'
+import { ClaimHighlights } from './ClaimHighlights'
+import type { ClaimReview } from './use-claim-review'
 import { useFormatScore } from '@/lib/editor/use-format-score'
 import { ClassicTemplate } from '@/components/templates/ClassicTemplate'
 import { ModernTemplate } from '@/components/templates/ModernTemplate'
@@ -72,6 +75,9 @@ export interface PreviewTabProps {
   expandable?: boolean
   expanded?: boolean
   onToggleExpand?: () => void
+  /** AI claims waiting to be checked. Adds the review bar and the highlights. */
+  review?: ClaimReview
+  onEditClaim?: () => void
 }
 
 export function PreviewTab({
@@ -79,6 +85,8 @@ export function PreviewTab({
   expandable = false,
   expanded = false,
   onToggleExpand,
+  review,
+  onEditClaim = () => {},
 }: PreviewTabProps) {
   const data = useResumeEditorStore((s) => s.data)
   const meta = useResumeEditorStore((s) => s.meta)
@@ -252,6 +260,7 @@ export function PreviewTab({
         expanded={expanded}
         onToggleExpand={onToggleExpand}
       />
+      {review && <ClaimReviewBar review={review} onEdit={onEditClaim} />}
       <div className="relative flex-1 min-h-0">
         <div
           ref={containerRef}
@@ -332,6 +341,16 @@ export function PreviewTab({
               scale={scale}
               sectionOrder={debouncedMeta.sectionOrder ?? []}
               data={debouncedData}
+            />
+          )}
+          {review && review.open.length > 0 && (
+            <ClaimHighlights
+              innerRef={innerRef}
+              wrapperRef={wrapperRef}
+              scale={scale}
+              data={debouncedData}
+              meta={debouncedMeta}
+              review={review}
             />
           )}
         </div>

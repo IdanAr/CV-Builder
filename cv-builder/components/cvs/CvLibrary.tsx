@@ -1,15 +1,16 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGrid, Rows3, Search } from 'lucide-react'
 import { EmptyDashboardState } from '@/components/EmptyDashboardState'
 import { Button } from '@/components/ui/Button'
 import { CVS_VIEW_COOKIE, writePreference, type CvsView } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
-import { filterRows, sortRows, type CvRow, type CvSortKey } from './cv-row'
+import { favoritesFirst, filterRows, sortRows, type CvRow, type CvSortKey } from './cv-row'
 import { CvTable, type CvSort } from './CvTable'
 import { CvCards } from './CvCards'
 import { useCvDeletion } from './use-cv-deletion'
+import { useCvFavorites } from './use-cv-favorites'
 
 const DEFAULT_SORT: CvSort = { key: 'edited', dir: 'desc' }
 
@@ -49,10 +50,37 @@ export function CvLibrary({ rows, initialView }: { rows: CvRow[]; initialView: C
   // Owned here, not by a row, so a pending delete survives view switches and
   // re-sorts (see use-cv-deletion.ts).
   const { isHidden, requestDelete } = useCvDeletion()
-  const visible = useMemo(() => rows.filter((r) => !isHidden(r.id)), [rows, isHidden])
+  const { overrides, setFavorite } = useCvFavorites()
+  const visible = useMemo(
+    () =>
+      rows
+        .filter((r) => !isHidden(r.id))
+        .map((r) => {
+          const isFavorite = overrides.get(r.id) ?? r.isFavorite
+          return isFavorite === r.isFavorite ? r : { ...r, isFavorite }
+        }),
+    [rows, isHidden, overrides]
+  )
   const matching = useMemo(() => filterRows(visible, query), [visible, query])
-  const sorted = useMemo(() => sortRows(matching, sort.key, sort.dir), [matching, sort])
+  const sorted = useMemo(() => favoritesFirst(sortRows(matching, sort.key, sort.dir)), [matching, sort])
   const filtering = query.trim().length > 0
+
+  // Starring moves the row, and the browser drops focus from an element that is
+  // moved in the DOM. Put it back, without scrolling after it.
+  const refocusId = useRef<string | null>(null)
+  const handleFavorite = useCallback(
+    (row: CvRow, value: boolean) => {
+      refocusId.current = row.id
+      setFavorite(row.id, row.title, value)
+    },
+    [setFavorite]
+  )
+  useLayoutEffect(() => {
+    const id = refocusId.current
+    if (id === null) return
+    refocusId.current = null
+    document.querySelector<HTMLElement>(`[data-favorite-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
+  }, [overrides])
 
   // "/" jumps to the search box from anywhere on the page, the way most list
   // UIs do, unless the user is already typing somewhere.
@@ -153,9 +181,10 @@ export function CvLibrary({ rows, initialView }: { rows: CvRow[]; initialView: C
           sort={sort}
           onSort={(key) => setSort((s) => nextSort(s, key))}
           onDelete={requestDelete}
+          onFavorite={handleFavorite}
         />
       ) : (
-        <CvCards rows={sorted} onDelete={requestDelete} />
+        <CvCards rows={sorted} onDelete={requestDelete} onFavorite={handleFavorite} />
       )}
     </div>
   )

@@ -25,6 +25,7 @@ export interface CvRow {
   parentResumeTitle?: string
   badge: ResumeApplicationBadge
   pendingClaims: number
+  isFavorite: boolean
   data: unknown
   meta: unknown
 }
@@ -45,6 +46,7 @@ export interface CvSourceResume {
   parentResumeId?: unknown
   parentResumeTitle?: string
   pendingApprovals?: string[] | null
+  isFavorite?: boolean | null
 }
 
 const NO_ROLE = 'No role set'
@@ -74,6 +76,7 @@ export function toCvRow(resume: CvSourceResume, badge: ResumeApplicationBadge): 
     parentResumeTitle: resume.parentResumeTitle,
     badge,
     pendingClaims: resume.pendingApprovals?.length ?? 0,
+    isFavorite: resume.isFavorite ?? false,
     data: resume.data ?? {},
     meta: resume.meta ?? {},
   }
@@ -101,6 +104,14 @@ export function sortRows(rows: readonly CvRow[], key: CvSortKey, dir: CvSortDir)
     .map((row, index) => ({ row, index }))
     .sort((a, b) => sign * compare(a.row, b.row, key) || a.index - b.index)
     .map(({ row }) => row)
+}
+
+/**
+ * Favorites on top, everything else below. Each group keeps its incoming
+ * order, so whichever sort is active applies inside both.
+ */
+export function favoritesFirst(rows: readonly CvRow[]): CvRow[] {
+  return [...rows.filter((r) => r.isFavorite), ...rows.filter((r) => !r.isFavorite)]
 }
 
 /** Lower-cased with accents stripped, so "cafe" finds "Café" and back. */

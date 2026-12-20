@@ -55,7 +55,7 @@ Schemas are defined once in Zod (`lib/schemas/resume.zod.ts`, `lib/schemas/appli
 
 ### AI pipeline: Generate → Critique → Refine
 
-Every AI-authored piece of content (bullet points, summaries, ATS rewrites, cover letters) goes through the same three-step chain in `lib/ai/pipeline.ts` (plus `ats-fix-pipeline.ts`, `lib/ai/cover-letter/`): generate a draft → critique it against the source input (numbers traceable? action verbs? tone?) → refine into final text. Cover letters are written by a background job (`lib/ai/cover-letter/job.ts`, QStash worker at `/api/cover-letters/worker`, `after()` fallback), which writes with the original single prompt (`classic.ts`; the owner chose its wording in two blind reads, so do not edit the prompt), then fact-checks the letter and corrects single sentences, then runs the hallucination guard. The plan-write-critique writers (`pipeline.ts`, `write-with-critique.ts`) lost those reads and only serve the eval harness, apart from helpers `classic.ts` imports. Independently, `hallucination-guard.ts`'s `detectHallucinations()` compares the final output's numeric claims and skill terms against the user's original text; anything unmatched is returned as `pendingApprovals` and must be surfaced in the UI for explicit user approval before being written to the schema. **Any new AI-generated content must pass through this guard.** All AI and upload endpoints are rate-limited (`lib/rate-limit.ts`): counters live in MongoDB (`models/RateLimitCounter.ts`, fixed window, TTL-expired) so the limit holds across serverless instances, with the in-memory bucket as the Vitest store and the database-failure fallback. AI routes go through `checkAiRateLimit` (10/min plus `AI_DAILY_LIMIT` per UTC day, default 100) and answer with `aiRateLimitedResponse`; new AI routes must use the same gate.
+Every AI-authored piece of content (bullet points, summaries, ATS rewrites, cover letters) goes through the same three-step chain in `lib/ai/pipeline.ts` (plus `ats-fix-pipeline.ts`, `lib/ai/cover-letter/`): generate a draft → critique it against the source input (numbers traceable? action verbs? tone?) → refine into final text. Cover letters are written by a background job (`lib/ai/cover-letter/job.ts`, QStash worker at `/api/cover-letters/worker`, `after()` fallback), which writes with the original single prompt (`classic.ts`; the owner chose its wording in two blind reads, so do not edit the prompt), then fact-checks the letter and corrects single sentences, then runs the hallucination guard. The plan-write-critique writers (`pipeline.ts`, `write-with-critique.ts`) lost those reads and only serve the eval harness, apart from helpers `classic.ts` imports. Independently, `hallucination-guard.ts`'s `detectHallucinations()` compares the final output's numeric claims and skill terms against the user's original text; anything unmatched is returned as `pendingApprovals` and must be surfaced in the UI for explicit user approval before being written to the schema. **Any new AI-generated content must pass through this guard.** The job-search pipeline is the one writer that stores text first and asks after: its flagged phrases are saved as the CV's top-level `pendingApprovals`, and the editor's review bar (`components/editor/use-claim-review.ts`) clears each one when the user confirms it or edits it out. Bar and highlights find a phrase by position, through `data-pv-claimable` on the summary and every work bullet, so a new template must mark both. All AI and upload endpoints are rate-limited (`lib/rate-limit.ts`): counters live in MongoDB (`models/RateLimitCounter.ts`, fixed window, TTL-expired) so the limit holds across serverless instances, with the in-memory bucket as the Vitest store and the database-failure fallback. AI routes go through `checkAiRateLimit` (10/min plus `AI_DAILY_LIMIT` per UTC day, default 100) and answer with `aiRateLimitedResponse`; new AI routes must use the same gate.
 
 ### Templates & export modes
 
@@ -97,7 +97,7 @@ cv-builder/
 │   │   └── dashboard/                         # Overview, cvs/ (library), applications/, jobsearch/ (pipeline inbox, sources/), settings/, resumes/[id]/ (editor)
 │   └── api/                                  # resumes/, applications/, jobsearch/, preview/pagination/, auth/
 ├── components/
-│   ├── editor/       # EditorShell, EditorTopBar, PreviewToolbar, EditTab, DesignPanel, PreviewTab, forms/, design/ (TemplateGrid, FontSection, SpacingControls, ColorField, ColumnsSection, SegmentedControl)
+│   ├── editor/       # EditorShell, EditorTopBar, PreviewToolbar, EditTab, DesignPanel, PreviewTab, ClaimReviewBar and ClaimHighlights (AI claims review), forms/, design/ (TemplateGrid, FontSection, SpacingControls, ColorField, ColumnsSection, SegmentedControl)
 │   ├── templates/     # HTML/CSS live-preview templates (5)
 │   ├── ats/            # AtsScorePanel, AtsFixReviewPanel
 │   ├── ai/              # AiSuggestButton
@@ -107,13 +107,14 @@ cv-builder/
 │   ├── pipeline/            # PipelineInbox, StageTabs, PipelineList, JobDetail, hooks (usePipelineJobs, usePipelineActions)
 │   ├── shell/       # AppShell, SidebarNav, SidebarUserMenu: the authenticated app shell (collapsible sidebar, drawer below 768px)
 │   ├── overview/     # Overview page: NeedsYou, PipelineStrip, RecentCvs, FirstRun
-│   ├── cvs/           # CV library: CvLibrary, CvTable, CvCards, CvThumbnail
+│   ├── cvs/           # CV library: CvLibrary, CvTable, CvCards, CvThumbnail, FavoriteButton
 │   ├── account/        # ExportDataSection, DeleteAccountSection (settings page)
 │   └── ui/              # Button, Card, Badge, Popover, Menu, Dialog, Toaster, Skeleton, ...; AppNavbar and Plasma serve marketing/legal pages only
 ├── lib/
 │   ├── ai/             # pipeline.ts, ats-fix-pipeline.ts, cover-letter/ (classic.ts: writer and fact check; background job; eval-only writers), jd-extraction-pipeline.ts, keyword-analysis-pipeline.ts, hallucination-guard.ts, models.ts
 │   ├── coverletter/      # design.ts (Classic / Accent edge, defaulting from the CV template), header.ts, body.ts (text and list blocks), accent.ts, render-input.ts, export-input.ts: what the letter PDF/DOCX export is handed
 │   ├── ats/             # scorer.ts, keywords.ts
+│   ├── claims/           # locate.ts (where a flagged phrase sits in the data), dom.ts (and in the preview), focus-field.ts
 │   ├── api/              # data-access layer used by app/api/** routes: resumes.ts, applications.ts, board-config.ts, jobsearch-profiles.ts, jobsearch-rules.ts, scraped-jobs.ts, cover-letters.ts
 │   ├── applications/       # cells.ts, filter.ts, order.ts, sort.ts, types.ts
 │   ├── jobsearch/            # apply.ts, scan.ts, rules.ts, queue.ts, sources/ (Comeet adapter+resolver)

@@ -75,7 +75,7 @@ function MinimalTemplateImpl({ data, meta }: TemplateProps) {
                       {role.summary && <div style={{ fontSize: sz(10), marginTop: '3px' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).length > 0 && (
                         <ul style={{ margin: '4px 0 0', paddingLeft: px(T.bulletIndent), fontSize: sz(10), listStyleType: 'disc' }}>
-                          {(role.highlights ?? []).map((h, hi) => <li key={hi}>{rt(h)}</li>)}
+                          {(role.highlights ?? []).map((h, hi) => <li key={hi} data-pv-claimable="bullet">{rt(h)}</li>)}
                         </ul>
                       )}
                     </div>
@@ -307,7 +307,7 @@ function MinimalTemplateImpl({ data, meta }: TemplateProps) {
           })()}
         </div>
       </div>
-      {basics.summary && <div style={{ fontSize: sz(10), color: '#444', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>}
+      {basics.summary && <div data-pv-claimable="summary" style={{ fontSize: sz(10), color: '#444', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>}
       {sectionOrder.map((s) => (
         <React.Fragment key={s}>{renderSection(s)}</React.Fragment>
       ))}

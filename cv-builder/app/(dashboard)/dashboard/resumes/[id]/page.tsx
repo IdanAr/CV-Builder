@@ -2,7 +2,6 @@ import { notFound } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { getResume } from '@/lib/api/resumes'
 import { EditorShell } from '@/components/editor/EditorShell'
-import { UnverifiedClaimsBanner } from '@/components/editor/UnverifiedClaimsBanner'
 import { parseEditorTab } from '@/lib/editor/tabs'
 
 export default async function ResumePage({
@@ -20,21 +19,17 @@ export default async function ResumePage({
   const resume = await getResume(session.user.id, id)
   if (!resume) notFound()
 
-  // Read straight off the loaded document rather than threaded through the
-  // editor store, which holds only data/meta/title. This is provenance shown
-  // once on open, not editor state.
-  const pendingApprovals = (resume.pendingApprovals ?? []) as string[]
-
   return (
-    <>
-      <UnverifiedClaimsBanner resumeId={String(resume._id)} claims={pendingApprovals} />
-      <EditorShell
+    <EditorShell
       resumeId={String(resume._id)}
       title={resume.title}
       data={resume.data}
       meta={resume.meta}
+      // Provenance, not content, so it is not part of the editor store, which
+      // autosaves `data` and `meta`. See use-claim-review.ts.
+      claims={(resume.pendingApprovals ?? []) as string[]}
+      isFavorite={resume.isFavorite ?? false}
       initialTab={parseEditorTab(tab)}
-      />
-    </>
+    />
   )
 }

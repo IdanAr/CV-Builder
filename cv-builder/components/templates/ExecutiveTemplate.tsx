@@ -79,7 +79,7 @@ function ExecutiveTemplateImpl({ data, meta }: TemplateProps) {
                       {role.summary && <div style={{ fontSize: sz(10), marginTop: '3px', textAlign: 'justify' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).length > 0 && (
                         <ul style={{ margin: '4px 0 0', paddingLeft: px(T.bulletIndent), fontSize: sz(10), listStyleType: 'disc' }}>
-                          {(role.highlights ?? []).map((h, hi) => <li key={hi}>{rt(h)}</li>)}
+                          {(role.highlights ?? []).map((h, hi) => <li key={hi} data-pv-claimable="bullet">{rt(h)}</li>)}
                         </ul>
                       )}
                     </div>
@@ -335,7 +335,7 @@ function ExecutiveTemplateImpl({ data, meta }: TemplateProps) {
 
       {/* Summary */}
       {basics.summary && (
-        <div style={{ fontSize: sz(10.5), marginTop: px(T.summaryMarginBottom), textAlign: 'justify' }}>
+        <div data-pv-claimable="summary" style={{ fontSize: sz(10.5), marginTop: px(T.summaryMarginBottom), textAlign: 'justify' }}>
           {rt(basics.summary)}
         </div>
       )}
