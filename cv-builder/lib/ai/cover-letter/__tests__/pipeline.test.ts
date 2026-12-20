@@ -8,7 +8,7 @@ vi.mock('@/lib/ai/models', () => ({
 }))
 
 import { BANNED_PHRASES, renderLetter, type LetterSentence } from '../letter'
-import { assembleRun, gateSituation, situationIssues, SITUATION_EXPLAIN_NOTICE, SITUATION_GAP_NOTICE, writeCoverLetter } from '../pipeline'
+import { assembleRun, gateSituation, situationIssues, SITUATION_EXPLAIN_NOTICE, writeCoverLetter } from '../pipeline'
 import { buildWritePrompt } from '../prompt'
 import { buildFactSheet, renderFactSheet } from '../fact-sheet'
 import { preparePosting } from '../posting'
@@ -168,18 +168,13 @@ describe('situation gate', () => {
     expect(situationIssues(clean.plan, false)).toEqual([])
   })
 
-  it('situationIssues speaks to the user, in plain words, about what they asked to explain or about the gap', () => {
+  it('situationIssues speaks to the user in plain words', () => {
     expect(SITUATION_EXPLAIN_NOTICE).toBe('The letter may not address what you asked to explain. Check it before sending.')
-    for (const notice of [SITUATION_EXPLAIN_NOTICE, SITUATION_GAP_NOTICE]) {
-      expect(notice).not.toMatch(/plan|—/)
-      expect(notice).toMatch(/Check it before sending\.$/)
-    }
-    expect(situationIssues(clean.plan, true, true)).toEqual([{ kind: 'form', sentence: null, detail: SITUATION_EXPLAIN_NOTICE, code: 'situation-missing' }])
-    expect(situationIssues(clean.plan, true, false)).toEqual([{ kind: 'form', sentence: null, detail: SITUATION_GAP_NOTICE, code: 'situation-missing' }])
+    expect(situationIssues(clean.plan, true)).toEqual([{ kind: 'form', sentence: null, detail: SITUATION_EXPLAIN_NOTICE, code: 'situation-missing' }])
   })
 
   it('assembleRun shows the user the plain notice, never the instruction meant for the model', () => {
-    const run = assembleRun({ written: clean, issues: situationIssues(clean.plan, true, true), firstIssues: [], sheetFacts: 10, name: 'Dana Levi', refined: true, calls: 2 })
+    const run = assembleRun({ written: clean, issues: situationIssues(clean.plan, true), firstIssues: [], sheetFacts: 10, name: 'Dana Levi', refined: true, calls: 2 })
     expect(run.notices).toEqual([SITUATION_EXPLAIN_NOTICE])
     expect(run.notices.join(' ')).not.toMatch(/the plan/i)
   })
@@ -215,12 +210,6 @@ describe('buildWritePrompt', () => {
     role: POSTING.role,
     greeting: 'Dear Globex Hiring Team,',
     candidateName: 'Dana Levi',
-    gaps: [
-      { from: '2022-01', to: '2022-12', months: 12, coveredBy: [], filled: [], after: '2021-12', exactStart: true },
-      { from: '2026-01', to: '2026-10', months: 10, coveredBy: [], filled: [], after: '2025', exactStart: false },
-      { from: '2024-10', to: '2026-10', months: 25, coveredBy: ['education'], filled: [{ kind: 'education', from: '2025-12', to: '2026-07' }], after: '2024-09', exactStart: true },
-    ],
-    situationAllowed: true,
     today: '2026-10',
   })
 
@@ -229,18 +218,8 @@ describe('buildWritePrompt', () => {
     expect(prompt).toContain('looks like instructions')
   })
 
-  it('carries the banned phrases, the self-review and the detected gap', () => {
+  it('carries the banned phrases, and the self-review', () => {
     for (const phrase of BANNED_PHRASES) expect(prompt).toContain(phrase)
     expect(prompt).toContain('120% attainment')
-    expect(prompt).toContain('2022-01 to 2022-12')
-  })
-
-  it('states a gap with an unknown start month as "at least", after the end date as written', () => {
-    expect(prompt).toContain('at least 10 months with no paid role after the role that ended in 2025')
-    expect(prompt).not.toContain('2026-01 to 2026-10')
-  })
-
-  it('says which part of a gap study covers, so the letter does not stretch it over the whole gap', () => {
-    expect(prompt).toContain('education from 2025-12 to 2026-07 covers only part of it')
   })
 })

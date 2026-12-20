@@ -1,131 +1,90 @@
 import { describe, expect, it } from 'vitest'
 import { buildFactSheet, renderFactSheet } from '../fact-sheet'
-import type { DetectedGap } from '../gaps'
 import { preparePosting } from '../posting'
-import { SITUATION_MISSING_FIX, buildCritiquePrompt, buildRefinePrompt, buildWritePrompt, situationAllowed, situationRequired } from '../prompt'
+import { SITUATION_MISSING_FIX, type LetterNotes, buildCritiquePrompt, buildRefinePrompt, buildWritePrompt, situationAllowed } from '../prompt'
 import type { WrittenLetter } from '../schema'
 import { FIXTURE_CV } from './fixture-cv'
 
-const GAP: DetectedGap = { from: '2022-01', to: '2022-12', months: 12, coveredBy: [], filled: [], after: '2021-12', exactStart: true }
 const POSTING = { company: 'Globex', role: 'Data Analyst', jobText: 'Globex needs an analyst who can speed up reporting.' }
 
 describe('situationAllowed', () => {
-  it('is false for a straight CV with no notes', () => {
-    expect(situationAllowed([], undefined)).toBe(false)
-    expect(situationAllowed([], {})).toBe(false)
-  })
-
-  it('is true when the dates show a gap', () => {
-    expect(situationAllowed([GAP], undefined)).toBe(true)
-  })
-
-  it('is true when the candidate wrote something to explain, and false for blank text', () => {
-    expect(situationAllowed([], { explain: 'x' })).toBe(true)
-    expect(situationAllowed([], { explain: '   ' })).toBe(false)
-    expect(situationAllowed([], { motivation: 'I like their product' })).toBe(false)
+  it('is true only when the candidate wrote something to explain', () => {
+    expect(situationAllowed({ explain: 'x' })).toBe(true)
+    expect(situationAllowed({ explain: '   ' })).toBe(false)
+    expect(situationAllowed({ motivation: 'I like their product' })).toBe(false)
+    expect(situationAllowed(undefined)).toBe(false)
   })
 })
 
-const FILLED: DetectedGap = { ...GAP, coveredBy: ['education'], filled: [{ kind: 'education', from: '2022-01', to: '2022-12' }] }
-const PARTLY_FILLED: DetectedGap = { ...GAP, coveredBy: ['education'], filled: [{ kind: 'education', from: '2022-01', to: '2022-06' }] }
-
-describe('situationRequired', () => {
-  it('is true for an explanation in the notes, or for a gap nothing fully fills', () => {
-    expect(situationRequired([], { explain: 'I moved cities' })).toBe(true)
-    expect(situationRequired([GAP], undefined)).toBe(true)
-    expect(situationRequired([PARTLY_FILLED], undefined)).toBe(true)
-  })
-
-  it('is false for nothing to explain, blank notes, or a gap that study or a break fully fills', () => {
-    expect(situationRequired([], undefined)).toBe(false)
-    expect(situationRequired([], { explain: '  ' })).toBe(false)
-    expect(situationRequired([FILLED], undefined)).toBe(false)
-  })
-})
-
-const write = (allowed: boolean) =>
+const write = (notes?: LetterNotes) =>
   buildWritePrompt({
     factSheet: renderFactSheet(buildFactSheet(FIXTURE_CV)),
     posting: preparePosting(POSTING),
     role: POSTING.role,
     greeting: 'Dear Globex Hiring Team,',
     candidateName: 'Dana Levi',
-    gaps: [GAP],
-    situationAllowed: allowed,
+    notes,
     today: '2026-10',
   })
 
 describe('buildWritePrompt: situation', () => {
-  it('lists no gap and tells the model the situation is null when the code does not allow one', () => {
-    const prompt = write(false)
-    expect(prompt).not.toContain('2022-01 to 2022-12')
-    expect(prompt).toMatch(/situation[^\n]*null/i)
-    expect(prompt).toMatch(/must not discuss[^\n]*gaps?[^\n]*career change/i)
+  it('tells the model the situation is null when the candidate explained nothing', () => {
+    expect(write()).toMatch(/Situation: null/)
+    expect(write()).toMatch(/must not mention[^\n]*gaps?[^\n]*career change/i)
   })
 
-  it('lists the gap when a situation is allowed', () => {
-    expect(write(true)).toContain('2022-01 to 2022-12')
+  it('lets the candidate\'s own reason for this company describe a move', () => {
+    expect(write()).toMatch(/one exception[^\n]*notes on why this company or role[^\n]*reason for this company/i)
   })
 
-  it('says the notes give the situation when there is no gap but the candidate explained something', () => {
-    const prompt = buildWritePrompt({
-      factSheet: renderFactSheet(buildFactSheet(FIXTURE_CV)),
-      posting: preparePosting(POSTING),
-      role: POSTING.role,
-      greeting: 'Dear Globex Hiring Team,',
-      candidateName: 'Dana Levi',
-      notes: { explain: 'I moved cities' },
-      gaps: [],
-      situationAllowed: true,
-      today: '2026-10',
-    })
+  it('makes the plan name what the candidate asked to explain, in one sentence', () => {
+    const prompt = write({ explain: 'I moved cities' })
     expect(prompt).toContain('To explain: I moved cities')
-    expect(prompt).toMatch(/notes give one/i)
+    expect(prompt).toContain('the plan must name it')
+    expect(prompt).toMatch(/at most one sentence[^\n]*never a paragraph of its own/i)
+  })
+})
+
+describe('buildWritePrompt: writing rules', () => {
+  const prompt = write()
+
+  it('opens with the role and the fit, not with praise or a description of the company', () => {
+    expect(prompt).toMatch(/first sentence names the role and the employer/i)
+    expect(prompt).toMatch(/do not (?:praise|compliment)[^\n]*employer/i)
   })
 
-  it.each([true, false])('limits the situation to a sentence, bans history narration and sets the bullet rule (allowed: %s)', (allowed) => {
-    const prompt = write(allowed)
-    expect(prompt).not.toContain('one or two plain sentences')
-    expect(prompt).not.toContain('rather than a list of bullets')
+  it('bans calendar dates, the employer\'s voice and arguing against the candidate', () => {
+    expect(prompt).toMatch(/no calendar dates/i)
+    expect(prompt).toMatch(/"we", "our" or "us"/)
+    expect(prompt).toMatch(/never (?:say|mention|point out) what the candidate lacks/i)
+  })
+
+  it('no longer offers dates as a way to state a length of experience', () => {
+    expect(prompt).not.toContain('by naming the dates')
+  })
+
+  it('asks for connected paragraphs built on a few results, not a fact per sentence', () => {
+    expect(prompt).toMatch(/two or three results[^\n]*leave the rest/i)
+    expect(prompt).toMatch(/each sentence leads to the next/i)
+    expect(prompt).toMatch(/never pad/i)
+  })
+
+  it('counts what the candidate wrote in the notes as true', () => {
+    expect(prompt).toMatch(/notes are the candidate's own words[^\n]*may be stated/i)
+  })
+
+  it('keeps the confident tone from inflating the facts', () => {
+    expect(prompt).toMatch(/years belong only to the work their line names/i)
+    expect(prompt).toMatch(/"coordinate" never becomes "manage"/i)
+    expect(prompt).toMatch(/never claims that the candidate already does this job's work/i)
+    expect(prompt).not.toContain('present it as transferable')
+    expect(write({ explain: 'It is a step up for me' })).not.toContain('already does at that level')
+  })
+
+  it('sets the history and list rules', () => {
     expect(prompt).toMatch(/only narrates career history/i)
     expect(prompt).toMatch(/at most one list/i)
     expect(prompt).toContain('"bullet": true')
-  })
-
-  it('allows at most one sentence for the situation, never its own paragraph, when one is allowed', () => {
-    expect(write(true)).toMatch(/at most one sentence[^\n]*never (?:its own paragraph|a paragraph of its own)/i)
-  })
-})
-
-describe('buildWritePrompt: a required situation', () => {
-  const base = {
-    factSheet: renderFactSheet(buildFactSheet(FIXTURE_CV)),
-    posting: preparePosting(POSTING),
-    role: POSTING.role,
-    greeting: 'Dear Globex Hiring Team,',
-    candidateName: 'Dana Levi',
-    situationAllowed: true,
-    today: '2026-10',
-  }
-
-  it('says the plan must name the situation when the notes explain something', () => {
-    const prompt = buildWritePrompt({ ...base, notes: { explain: 'I moved cities' }, gaps: [] })
-    expect(prompt).toContain('the plan must name it')
-    expect(prompt).not.toContain('or null if you judge')
-    expect(prompt).toContain('The plan names a situation, so the letter addresses it')
-  })
-
-  it('says it for a gap nothing fully fills, and lets a fully filled gap be null', () => {
-    expect(buildWritePrompt({ ...base, gaps: [GAP] })).toContain('the plan must name it')
-    const filled = buildWritePrompt({ ...base, gaps: [FILLED] })
-    expect(filled).toContain('or null if you judge')
-    expect(filled).not.toContain('the plan must name it')
-  })
-})
-
-describe('buildWritePrompt: no situation', () => {
-  it('lets the candidate\'s own reason for this company describe a move', () => {
-    expect(write(false)).toMatch(/one exception[^\n]*notes on why this company or role[^\n]*reason for this company/i)
   })
 })
 
@@ -135,6 +94,8 @@ describe('buildRefinePrompt', () => {
     const prompt = buildRefinePrompt({ previous, issues: [{ kind: 'form', sentence: null, detail: 'x' }], factSheet: '', posting: preparePosting(POSTING) })
     expect(prompt).toMatch(/only narrates career history/i)
     expect(prompt).toMatch(/at most one list/i)
+    expect(prompt).toMatch(/no calendar dates/i)
+    expect(prompt).toContain('"we", "our" or "us"')
   })
 
   it('gives the model its own instruction for a missing situation, not the user-facing notice', () => {
@@ -143,6 +104,16 @@ describe('buildRefinePrompt', () => {
     const prompt = buildRefinePrompt({ previous, issues: [issue], factSheet: '', posting: preparePosting(POSTING) })
     expect(prompt).toContain(SITUATION_MISSING_FIX)
     expect(prompt).not.toContain('Check it before sending')
+  })
+})
+
+describe('buildRefinePrompt: length', () => {
+  it('does not ask for more words when something else needs fixing', () => {
+    const previous = { plan: { needs: [], situation: null, openingAngle: '', whyCompany: { source: 'posting', text: '' }, sparse: false }, letter: { greeting: '', paragraphs: [], signOff: '' } } as WrittenLetter
+    const issues = [{ kind: 'form' as const, sentence: null, detail: 'The letter has 170 words; aim for at least 180.' }, { kind: 'form' as const, sentence: null, detail: 'Uses an em-dash.' }]
+    const prompt = buildRefinePrompt({ previous, issues, factSheet: '', posting: preparePosting(POSTING) })
+    expect(prompt).toContain('Uses an em-dash.')
+    expect(prompt).not.toContain('170 words')
   })
 })
 
@@ -160,6 +131,14 @@ describe('buildCritiquePrompt', () => {
     expect(prompt).toContain('the situation addressed in more than one sentence, or when it should not be')
     expect(prompt).toContain('a bullet that is a fragment or copies a fact line')
     expect(prompt).toContain('more than one list or a list outside 2 to 4 items')
+    expect(prompt).toContain('a calendar date')
+    expect(prompt).toContain('speaks as the employer')
+    expect(prompt).toContain('what the candidate lacks')
+    expect(prompt).toContain('praise')
+    expect(prompt).toMatch(/reads as a list of CV lines/i)
+    expect(prompt).toMatch(/years attached to work their line does not name/i)
+    expect(prompt).toMatch(/notes are the candidate's own words/i)
+    expect(prompt).toMatch(/only problems a hiring manager would notice/i)
   })
 
   it('sees the candidate\'s notes, fenced as data, and lets one sentence with their own reason stand', () => {

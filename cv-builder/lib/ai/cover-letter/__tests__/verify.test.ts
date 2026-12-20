@@ -98,6 +98,18 @@ describe('verifyLetter: names', () => {
     expect(of('name', verify(letter([s("My Tableau Desktop Specialist certificate prepares me for Globex's analytics work.", ['F13'])])))).toEqual([])
   })
 
+  it('reads a short form of an institution as the cited one when the CV lists both', () => {
+    const cv = {
+      ...FIXTURE_CV,
+      work: [{ name: 'The Hebrew University of Jerusalem', position: 'Research Assistant', startDate: '2018', endDate: '2020', highlights: ['Mapped infection spread in ArcGIS'] }],
+      awards: [{ title: 'Award for outstanding thesis work', awarder: 'The Hebrew University', date: '2020' }],
+    } as unknown as typeof FIXTURE_CV
+    const own = buildFactSheet(cv)
+    const bullet = own.facts.find((f) => f.text.includes('infection spread'))!
+    const l = letter([s('At The Hebrew University of Jerusalem I mapped infection spread in ArcGIS.', [bullet.id])])
+    expect(of('name', verify(l, { sheet: own }))).toEqual([])
+  })
+
   it('does not treat the posting company as a CV name', () => {
     expect(of('name', verify(letter([s('I want to bring that to Tableau.', [], ['You will own the roadmap'])]), { company: 'Tableau' }))).toEqual([])
   })
@@ -124,14 +136,46 @@ describe('verifyLetter: form', () => {
     expect(details.some((d) => d.includes('em-dash'))).toBe(true)
   })
 
-  it('applies the 250-word floor unless the CV is sparse', () => {
-    const l = letter([s(words(214))])
+  it('applies the 180-word floor unless the CV is sparse', () => {
+    const l = letter([s(words(160))])
     expect(of('form', verify(l)).some((i) => i.detail.includes('words'))).toBe(true)
     expect(of('form', verify(l, { sparse: true })).some((i) => i.detail.includes('words'))).toBe(false)
   })
 
   it('flags a missing greeting', () => {
     expect(of('form', verify(letter([s(words(260))], { greeting: '' }))).some((i) => i.detail.includes('greeting'))).toBe(true)
+  })
+})
+
+describe('verifyLetter: voice', () => {
+  it('flags a sentence that speaks as the employer, naming it', () => {
+    const text = 'We are looking for people who want to build something.'
+    const issues = of('voice', verify(letter([s(text)])))
+    expect(issues).toHaveLength(1)
+    expect(issues[0].sentence).toBe(text)
+  })
+
+  it('flags a calendar date even when the cited role states it', () => {
+    const issues = of('form', verify(letter([s('I have been a senior analyst at Acme since 2021.', ['F3'])])))
+    expect(issues.some((i) => i.detail.includes('"2021"'))).toBe(true)
+  })
+
+  it('flags a date even when the cited CV line itself says "since 2021"', () => {
+    const own = buildFactSheet({ ...FIXTURE_CV, work: [{ name: 'Acme', position: 'Coordinator', startDate: '2015', highlights: ['Coordinate 6 analysts since 2021'] }] } as unknown as typeof FIXTURE_CV)
+    const line = own.facts.find((f) => f.text.includes('since 2021'))!
+    const issues = of('form', verify(letter([s('At Acme I have coordinated 6 analysts since 2021.', [line.id])]), { sheet: own }))
+    expect(issues.some((i) => i.detail.includes('"2021"'))).toBe(true)
+  })
+
+  it('allows a year the posting line the sentence cites states', () => {
+    const jobText = 'You will own the 2027 roadmap.'
+    const issues = of('form', verify(letter([s('I would like to own the 2027 roadmap.', [], ['own the 2027 roadmap'])]), { jobText }))
+    expect(issues.some((i) => i.detail.includes('"2027"'))).toBe(false)
+  })
+
+  it('flags a sentence that argues against the candidate', () => {
+    const issues = of('form', verify(letter([s('A senior title is a stretch from where I am now.')])))
+    expect(issues.some((i) => i.sentence?.includes('stretch'))).toBe(true)
   })
 })
 
@@ -167,9 +211,9 @@ describe('verifyLetter: lists', () => {
 
   it('does not count the "- " marker as a word, in the length floor or the 6-word floor', () => {
     const words = (n: number) => Array.from({ length: n }, () => 'steady').join(' ') + '.'
-    // 4 (greeting) + 4 (sign-off) + 221 + 3 x 6 = 247 real words; counting the three markers would make 250.
-    const l = letter([s(words(221)), b(words(6)), b(words(6)), b(words(6))])
-    expect(of('form', verify(l)).some((i) => /^The letter has 247 words/.test(i.detail))).toBe(true)
+    // 4 (greeting) + 4 (sign-off) + 151 + 3 x 6 = 177 real words; counting the three markers would make 180.
+    const l = letter([s(words(151)), b(words(6)), b(words(6)), b(words(6))])
+    expect(of('form', verify(l)).some((i) => /^The letter has 177 words/.test(i.detail))).toBe(true)
     // "- five word item here" is five words once the marker is gone.
     const typed = lists(verify(letter([lead, item(1), item(2), b('- five word item here')])))
     expect(typed).toHaveLength(1)

@@ -12,12 +12,12 @@ import { DEFAULT_MODEL, getAnthropic } from '@/lib/ai/models'
 import type { ResumeData } from '@/lib/schemas/resume.zod'
 import { formatMonth } from './dates'
 import { buildFactSheet, renderFactSheet } from './fact-sheet'
-import { detectGaps } from './gaps'
 import { renderLetter, type StructuredLetter } from './letter'
 import { preparePosting, type PostingInfo } from './posting'
-import { buildRefinePrompt, buildWritePrompt, situationAllowed, situationRequired, type LetterNotes } from './prompt'
+import { buildRefinePrompt, buildWritePrompt, situationAllowed, type LetterNotes } from './prompt'
 import { WrittenLetterSchema, type LetterPlan, type WrittenLetter } from './schema'
 import { verifyLetter, type VerifyIssue } from './verify'
+import { stripFactLabels } from './voice'
 
 export const PROGRESS_STEPS = ['reading', 'planning', 'writing', 'critiquing', 'checking', 'refining', 'done'] as const
 export type ProgressStep = (typeof PROGRESS_STEPS)[number]
@@ -60,7 +60,7 @@ export interface CoverLetterRun {
 const DEFAULT_DEADLINE_MS = 60_000
 /** A refine is only started with at least this much of the budget left. */
 const REFINE_FLOOR_MS = 20_000
-const APPROVAL_KINDS = new Set<VerifyIssue['kind']>(['number', 'name', 'quote', 'guard'])
+const APPROVAL_KINDS = new Set<VerifyIssue['kind']>(['number', 'name', 'quote', 'guard', 'voice'])
 
 /** A refine costs a second call: spend it on facts, stock phrases and em-dashes, not on a letter a few words short or long. */
 export const worthARefine = (i: VerifyIssue) => APPROVAL_KINDS.has(i.kind) || !/^The letter has \d+ words/.test(i.detail)
@@ -78,26 +78,22 @@ export function greetingFor(posting: PostingInfo, notes?: LetterNotes, language:
   return posting.employerNamed ? `Dear ${posting.company} Hiring Team,` : 'Dear Hiring Team,'
 }
 
-/** The plan's situation is the code's decision, not the model's: without a gap or an explanation in the notes it is null. */
+/** The plan's situation is the code's decision, not the model's: without an explanation in the notes it is null. */
 export function gateSituation(plan: LetterPlan, allowed: boolean): LetterPlan {
   return allowed || plan.situation === null ? plan : { ...plan, situation: null }
 }
 
 export const SITUATION_EXPLAIN_NOTICE = 'The letter may not address what you asked to explain. Check it before sending.'
-export const SITUATION_GAP_NOTICE = 'The letter may not address the gap in your work history. Check it before sending.'
 
 /**
  * The code requires a sentence about the situation, but the model's plan names
  * none. The detail is what the user sees if it is still missing at the end;
  * the refine gets its own instruction through the code (buildRefinePrompt).
  */
-export function situationIssues(plan: LetterPlan, required: boolean, explained = false): VerifyIssue[] {
+export function situationIssues(plan: LetterPlan, required: boolean): VerifyIssue[] {
   if (!required || plan.situation?.trim()) return []
-  return [{ kind: 'form', sentence: null, detail: explained ? SITUATION_EXPLAIN_NOTICE : SITUATION_GAP_NOTICE, code: 'situation-missing' }]
+  return [{ kind: 'form', sentence: null, detail: SITUATION_EXPLAIN_NOTICE, code: 'situation-missing' }]
 }
-
-/** Whether the candidate wrote something under "Anything to explain". */
-export const explainedIn = (notes?: LetterNotes) => Boolean(notes?.explain?.trim())
 
 const HEBREW = /\p{Script=Hebrew}/u
 
@@ -114,10 +110,11 @@ export function signOffFor(modelSignOff: string, name: string, language: 'en' | 
   return name ? `${closing}\n${name}` : closing
 }
 
-/** The letter with the greeting and sign-off the code decides, in the language its paragraphs are in. */
+/** The letter with the greeting and sign-off the code decides, in the language its paragraphs are in, and no fact sheet labels in its text. */
 export function frameLetter(letter: WrittenLetter['letter'], by: { posting: PostingInfo; notes?: LetterNotes; name: string }): WrittenLetter['letter'] {
   const language = letterLanguage(letter)
-  return { ...letter, greeting: greetingFor(by.posting, by.notes, language), signOff: signOffFor(letter.signOff, by.name, language) }
+  const paragraphs = letter.paragraphs.map((p) => p.map((s) => ({ ...s, text: stripFactLabels(s.text) })))
+  return { ...letter, paragraphs, greeting: greetingFor(by.posting, by.notes, language), signOff: signOffFor(letter.signOff, by.name, language) }
 }
 
 /** Haiku 4.5 and older take a manual thinking budget; newer models take adaptive thinking with an effort level. */
@@ -181,9 +178,7 @@ export async function writeCoverLetter(
   const factSheet = renderFactSheet(sheet)
   const name = sheet.candidateName ?? ''
   const greeting = greetingFor(posting, opts.notes, detectLanguage(posting.text))
-  const gaps = detectGaps(data, today)
-  const allowed = situationAllowed(gaps, opts.notes)
-  const required = allowed && situationRequired(gaps, opts.notes)
+  const allowed = situationAllowed(opts.notes)
   const settle = (w: WrittenLetter): WrittenLetter => ({
     ...w,
     plan: gateSituation(w.plan, allowed),
@@ -191,7 +186,7 @@ export async function writeCoverLetter(
   })
   const check = (w: WrittenLetter) => [
     ...verifyLetter({ letter: w.letter, sheet, jobText: posting.text, company: posting.company, role: input.role, today, sparse: w.plan.sparse }),
-    ...situationIssues(w.plan, required, explainedIn(opts.notes)),
+    ...situationIssues(w.plan, allowed),
   ]
 
   progress('writing')
@@ -202,8 +197,6 @@ export async function writeCoverLetter(
     greeting,
     candidateName: name,
     notes: opts.notes,
-    gaps,
-    situationAllowed: allowed,
     today,
   })
   let calls = 1

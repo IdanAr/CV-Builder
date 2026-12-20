@@ -105,6 +105,31 @@ describe('writeCoverLetterWithCritique', () => {
     expect(result.plan.situation).toBe('a move from nursing')
   })
 
+  it('stays silent about a gap in the CV dates unless the candidate asked to explain it', async () => {
+    const gapped = { ...FIXTURE_CV, work: FIXTURE_CV.work!.map((w, i) => (i === 0 ? { ...w, endDate: '2024-01' } : w)) }
+    mockParse.mockResolvedValueOnce(reply({ ...PLAN, situation: 'a gap since 2024' })).mockResolvedValueOnce(letterReply(clean)).mockResolvedValueOnce(critiqueReply())
+    const result = await writeCoverLetterWithCritique(gapped, POSTING, { today: '2026-10' })
+    expect(result.plan.situation).toBeNull()
+    expect(JSON.stringify(mockParse.mock.calls[0][0].messages)).not.toContain('no paid role')
+    expect(result.notices).toEqual([])
+  })
+
+  it('never lets a fact sheet label reach the letter', async () => {
+    const labelled = written([{ text: 'At Acme I cut report time by 40% (F4), which Globex asks for (F4, F5).', facts: ['F4'], quotes: [], bullet: false }])
+    mockParse.mockResolvedValueOnce(planReply).mockResolvedValueOnce(letterReply(labelled)).mockResolvedValueOnce(critiqueReply())
+    const result = await run()
+    expect(result.content).toContain('At Acme I cut report time by 40%, which Globex asks for.')
+    expect(result.content).not.toMatch(/F\d/)
+  })
+
+  it('asks the user to approve a sentence that still speaks as the employer after the refine', async () => {
+    const pasted = written([{ text: 'We are looking for people who want to build something.', facts: [], quotes: [], bullet: false }])
+    mockParse.mockResolvedValueOnce(planReply).mockResolvedValueOnce(letterReply(pasted)).mockResolvedValueOnce(critiqueReply()).mockResolvedValueOnce(reply(pasted))
+    const result = await run()
+    expect(result.refined).toBe(true)
+    expect(result.pendingApprovals).toEqual([expect.stringMatching(/^We are looking for people.*as if the employer/)])
+  })
+
   it('uses the cover letter model with its thinking tuning by default', async () => {
     mockParse.mockResolvedValueOnce(planReply).mockResolvedValueOnce(letterReply(clean)).mockResolvedValueOnce(critiqueReply())
     await run()

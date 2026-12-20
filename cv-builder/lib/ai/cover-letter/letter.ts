@@ -20,11 +20,11 @@ export interface StructuredLetter {
   signOff: string
 }
 
-/** Working length band for the whole letter, in words. The writer aims for 250-350. */
-export const WORD_BAND = { min: 250, max: 400 } as const
+/** Working length band for the whole letter, in words. The writer aims for 200-260. */
+export const WORD_BAND = { min: 180, max: 400 } as const
 
 /** Lower floor when the CV supports fewer than two of the employer's needs, so the letter is short rather than padded. */
-export const SPARSE_WORD_FLOOR = 180
+export const SPARSE_WORD_FLOOR = 140
 
 /**
  * Phrases recruiters read as filler. Matched case-insensitively as substrings,

@@ -13,8 +13,9 @@ import { renderFactSheet, type Fact, type FactSheet, type FactSource } from './f
 import { BANNED_PHRASES, SPARSE_WORD_FLOOR, WORD_BAND, renderLetter, wordCount, stripBulletMarker, type LetterSentence, type StructuredLetter } from './letter'
 import { foldName, mentionsName, nameVariants, parentheticalAliases } from './names'
 import { extractNumbers, sameNumber, type NumberMention } from './numbers'
+import { calendarDates, speaksAgainstCandidate, speaksAsEmployer } from './voice'
 
-export type IssueKind = 'number' | 'name' | 'quote' | 'form' | 'guard'
+export type IssueKind = 'number' | 'name' | 'quote' | 'form' | 'guard' | 'voice'
 
 export interface VerifyIssue {
   kind: IssueKind
@@ -201,7 +202,8 @@ export function verifyLetter(input: VerifyInput): VerifyIssue[] {
       const key = foldName(k.name)
       const supported =
         mentionsName(skillsText, k.variants) ||
-        cited.some((f) => f.source.names.some((n) => foldName(n) === key) || mentionsName(f.text, k.variants))
+        // "The Hebrew University" is also the cited "The Hebrew University of Jerusalem".
+        cited.some((f) => f.source.names.some((n) => `${foldName(n)} `.startsWith(`${key} `)) || mentionsName(f.text, k.variants))
       if (supported) continue
       unsupported.add(key)
       const from = [...new Set(cited.flatMap((f) => f.source.names).map(display))]
@@ -276,6 +278,18 @@ export function verifyLetter(input: VerifyInput): VerifyIssue[] {
       if (q.trim() && !foldedJob.includes(foldQuote(q))) {
         issues.push({ kind: 'quote', sentence: text, detail: `Quote not found in the posting: "${q.trim()}".` })
       }
+    }
+
+    // Voice: not as the employer, no calendar dates, nothing that argues against the candidate.
+    if (speaksAsEmployer(text, company)) {
+      issues.push({ kind: 'voice', sentence: text, detail: 'This says "we" or "our", as if the employer were writing.' })
+    }
+    const datesAllowedIn = [...sentence.quotes, role, company]
+    for (const date of calendarDates(text, datesAllowedIn)) {
+      issues.push({ kind: 'form', sentence: text, detail: `The letter gives a date ("${date}"); the CV already has it.` })
+    }
+    if (speaksAgainstCandidate(text)) {
+      issues.push({ kind: 'form', sentence: text, detail: `This sentence may work against you: "${text}"` })
     }
 
     // The existing guard, for technologies the CV never mentions.

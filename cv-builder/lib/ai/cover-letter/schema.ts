@@ -30,7 +30,7 @@ export const LetterPlanSchema = z.object({
       facts: z.array(z.string()),
     }),
   ),
-  /** The gap or explained circumstance to address in one sentence, or null: the code, not the model, decides when one is allowed. */
+  /** What the candidate asked to explain, addressed in one sentence, or null: the code, not the model, decides when one is allowed. */
   situation: z.string().nullable(),
   openingAngle: z.string(),
   whyCompany: z.object({ source: z.enum(['notes', 'posting']), text: z.string() }),

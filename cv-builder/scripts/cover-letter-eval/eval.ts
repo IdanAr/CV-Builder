@@ -76,7 +76,7 @@ import { HUMAN_READ_TARGET, buildHumanRead, checkSheet, parseAnswers, scoreHuman
 import { writeCoverLetterB } from './variant-b'
 import { EVAL_PAIRS, EVAL_SET_VERSION, GAP_VARIANT_END_DATE, NOTES, type EvalPair } from './pairs'
 import { SYNTHETIC_CVS } from './synthetic-cvs'
-import { buildJudgePrompt, JUDGE_CRITERIA, NA_ALLOWED, RUBRIC_VERSION, type JudgeCriterionId } from './rubric'
+import { buildJudgePrompt, JUDGE_CRITERIA, NA_ALLOWED, RUBRIC_VERSION, WORD_BAND, type JudgeCriterionId } from './rubric'
 
 const OUT_DIR = path.join(process.cwd(), 'docs', 'superpowers', 'cover-letter-eval')
 const CONTENT_PATH = path.join(process.cwd(), 'scripts', 'demo-seed', 'demo-content.local.json')
@@ -508,7 +508,7 @@ function report(label: string) {
     '',
     '## Deterministic checks',
     '',
-    `- In the 250-400 word band: ${pct(all.filter((c) => c.inWordBand).length, all.length)}; median ${[...all.map((c) => c.words)].sort((a, b) => a - b)[Math.floor(all.length / 2)]} words`,
+    `- In the ${WORD_BAND.min}-${WORD_BAND.max} word band: ${pct(all.filter((c) => c.inWordBand).length, all.length)}; median ${[...all.map((c) => c.words)].sort((a, b) => a - b)[Math.floor(all.length / 2)]} words`,
     `- Formal greeting: ${pct(all.filter((c) => c.formalGreeting).length, all.length)}; invented addressee: ${all.filter((c) => c.inventedAddressee).length}`,
     `- Sign-off with the candidate's name: ${pct(all.filter((c) => c.hasSignOff).length, all.length)}`,
     `- Free of banned phrases: ${pct(all.filter((c) => c.bannedPhrases.length === 0).length, all.length)}`,
@@ -769,7 +769,7 @@ function verifyRun(label: string, set = String(EVAL_SET_VERSION)) {
   const items = existsSync(calKey) ? readJson<CalibrationItem[]>(calKey) : []
   const labels = existsSync(path.join(calDir, 'calibration.md')) ? loadLabels(calDir) : new Map<string, Label>()
 
-  const counts: Record<VerifyIssue['kind'], number> = { number: 0, name: 0, quote: 0, form: 0, guard: 0 }
+  const counts: Record<VerifyIssue['kind'], number> = { number: 0, name: 0, quote: 0, form: 0, guard: 0, voice: 0 }
   const flags: { letterId: string; cls: FlagClass; issue: VerifyIssue }[] = []
   const ownerErrors: { letterId: string; id: string; sentence: string; flaggedAs: string[] }[] = []
   let oldGuardLetters = 0
