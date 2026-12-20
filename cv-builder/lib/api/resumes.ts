@@ -91,6 +91,13 @@ export async function createResume(
   return resume.toObject()
 }
 
+/**
+ * Patch fields that say something *about* a CV without changing it. Writing
+ * only these must not count as an edit, or starring a CV would move it to the
+ * top of "last edited" and change the date shown beside it.
+ */
+const NOT_AN_EDIT: ReadonlySet<string> = new Set(['isFavorite', 'pendingApprovals'])
+
 export async function patchResume(userId: string, id: string, patch: PatchResumeInput) {
   await dbConnect()
 
@@ -101,14 +108,23 @@ export async function patchResume(userId: string, id: string, patch: PatchResume
   if (patch.applicationStatus !== undefined) setPayload.applicationStatus = patch.applicationStatus
   if (patch.targetCompany !== undefined) setPayload.targetCompany = patch.targetCompany
   if (patch.targetRole !== undefined) setPayload.targetRole = patch.targetRole
+  if (patch.pendingApprovals !== undefined) setPayload.pendingApprovals = patch.pendingApprovals
+  if (patch.isFavorite !== undefined) setPayload.isFavorite = patch.isFavorite
   if (patch.meta !== undefined) {
     for (const [key, value] of Object.entries(patch.meta)) {
       if (value !== undefined) setPayload[`meta.${key}`] = value
     }
   }
 
+  const keys = Object.keys(setPayload)
+  const isEdit = keys.length === 0 || keys.some((key) => !NOT_AN_EDIT.has(key))
+
   return normalizeStoredResume(
-    await Resume.findOneAndUpdate({ _id: id, userId }, { $set: setPayload }, { new: true }).lean()
+    await Resume.findOneAndUpdate(
+      { _id: id, userId },
+      { $set: setPayload },
+      isEdit ? { new: true } : { new: true, timestamps: false }
+    ).lean()
   )
 }
 
@@ -146,6 +162,7 @@ export async function duplicateResume(
     title: `Copy of ${rest.title}`,
     parentResumeId: String(_id),
     applicationStatus: 'draft',
+    isFavorite: false,
     targetCompany: overrides?.targetCompany ?? rest.targetCompany,
     targetRole: overrides?.targetRole ?? rest.targetRole,
   })

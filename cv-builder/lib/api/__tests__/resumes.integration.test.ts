@@ -106,3 +106,54 @@ describe('listResumes — format score caching', () => {
     expect(afterEdit[0].formatScore).toBe(originalScore)
   })
 })
+
+describe('patchResume: flags that are not edits', () => {
+  it('stores the claims still waiting to be checked', async () => {
+    const created = await createResume('u1', { ...baseInput, pendingApprovals: ['b2b', 'saas'] })
+    const id = String(created._id)
+
+    await patchResume('u1', id, { pendingApprovals: ['saas'] })
+    expect((await getResume('u1', id))?.pendingApprovals).toEqual(['saas'])
+
+    await patchResume('u1', id, { pendingApprovals: [] })
+    expect((await getResume('u1', id))?.pendingApprovals).toEqual([])
+  })
+
+  it('stores a favorite, and starts new CVs without one', async () => {
+    const created = await createResume('u1', baseInput)
+    const id = String(created._id)
+    expect((await getResume('u1', id))?.isFavorite).toBe(false)
+
+    await patchResume('u1', id, { isFavorite: true })
+    expect((await listResumes('u1'))[0].isFavorite).toBe(true)
+
+    await patchResume('u1', id, { isFavorite: false })
+    expect((await getResume('u1', id))?.isFavorite).toBe(false)
+  })
+
+  it('leaves the edited date alone for a favorite or a checked claim, but not for a real edit', async () => {
+    const created = await createResume('u1', { ...baseInput, pendingApprovals: ['b2b'] })
+    const id = String(created._id)
+    const before = (await getResume('u1', id))!.updatedAt.getTime()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    await patchResume('u1', id, { isFavorite: true })
+    await patchResume('u1', id, { pendingApprovals: [] })
+    expect((await getResume('u1', id))!.updatedAt.getTime()).toBe(before)
+
+    await patchResume('u1', id, { title: 'Renamed', isFavorite: false })
+    expect((await getResume('u1', id))!.updatedAt.getTime()).toBeGreaterThan(before)
+  })
+
+  it('does not carry a favorite over to a duplicate, but does carry its unchecked claims', async () => {
+    const { duplicateResume } = await import('../resumes')
+    const created = await createResume('u1', { ...baseInput, pendingApprovals: ['b2b'] })
+    const id = String(created._id)
+    await patchResume('u1', id, { isFavorite: true })
+
+    const copy = await duplicateResume('u1', id)
+
+    expect(copy?.isFavorite).toBe(false)
+    expect(copy?.pendingApprovals).toEqual(['b2b'])
+  })
+})

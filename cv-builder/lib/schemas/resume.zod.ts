@@ -277,10 +277,11 @@ export const PatchResumeSchema = z.object({
   applicationStatus: ApplicationStatusEnum.optional(),
   targetCompany: z.string().trim().max(200).optional(),
   targetRole: z.string().trim().max(200).optional(),
-  // Clearing this to [] is the user attesting they have checked the flagged
-  // claims -- the same blanket-attestation trust model approveScrapedJob
-  // already uses for the queue.
+  // The claims still waiting to be checked. The editor's review bar sends a
+  // shorter list each time the user confirms one or edits it out of the text.
   pendingApprovals: z.array(z.string()).optional(),
+  /** Pinned to the top of the CV library. */
+  isFavorite: z.boolean().optional(),
 })
 
 /**

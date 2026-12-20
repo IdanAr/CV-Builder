@@ -136,7 +136,7 @@ function SidebarTemplateImpl({ data, meta }: TemplateProps) {
                       </div>
                       {role.summary && <div style={{ opacity: 0.9, marginTop: '2px' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).map((h, hi) => (
-                        <div key={hi} style={{ opacity: 0.9 }}>• {rt(h)}</div>
+                        <div key={hi} data-pv-claimable="bullet" style={{ opacity: 0.9 }}>• {rt(h)}</div>
                       ))}
                     </div>
                   ))}
@@ -354,7 +354,7 @@ function SidebarTemplateImpl({ data, meta }: TemplateProps) {
                       {role.summary && <div style={{ fontSize: sz(10), marginTop: '3px' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).length > 0 && (
                         <ul style={{ margin: '4px 0 0', paddingLeft: px(T.bulletIndent), fontSize: sz(10), listStyleType: 'disc' }}>
-                          {(role.highlights ?? []).map((h, hi) => <li key={hi}>{rt(h)}</li>)}
+                          {(role.highlights ?? []).map((h, hi) => <li key={hi} data-pv-claimable="bullet">{rt(h)}</li>)}
                         </ul>
                       )}
                     </div>
@@ -610,7 +610,7 @@ function SidebarTemplateImpl({ data, meta }: TemplateProps) {
       {/* Main column */}
       <div style={{ flex: 1, padding: `${pad}px`, boxSizing: 'border-box' }}>
         {basics.summary && (
-          <div style={{ fontSize: sz(10), color: '#444', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>
+          <div data-pv-claimable="summary" style={{ fontSize: sz(10), color: '#444', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>
         )}
         {mainSections.map((s) => (
           <React.Fragment key={s}>{renderMainSection(s)}</React.Fragment>

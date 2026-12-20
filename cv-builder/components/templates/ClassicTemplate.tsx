@@ -82,7 +82,7 @@ function ClassicTemplateImpl({ data, meta }: TemplateProps) {
                       {role.summary && <div style={{ fontSize: sz(10), marginTop: '3px' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).length > 0 && (
                         <ul style={{ margin: '4px 0 0', paddingLeft: px(T.bulletIndent), fontSize: sz(10), listStyleType: 'disc' }}>
-                          {(role.highlights ?? []).map((h, hi) => <li key={hi}>{rt(h)}</li>)}
+                          {(role.highlights ?? []).map((h, hi) => <li key={hi} data-pv-claimable="bullet">{rt(h)}</li>)}
                         </ul>
                       )}
                     </div>
@@ -323,7 +323,7 @@ function ClassicTemplateImpl({ data, meta }: TemplateProps) {
       <div style={page}>
         {header}
         {basics.summary && (
-          <div style={{ fontSize: sz(10), fontStyle: 'italic', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>
+          <div data-pv-claimable="summary" style={{ fontSize: sz(10), fontStyle: 'italic', marginBottom: px(T.summaryMarginBottom) }}>{rt(basics.summary)}</div>
         )}
         <div style={{ display: 'flex', gap: '24px' }}>
           <div style={{ flex: '0 0 58%' }}>{leftSections.map((s) => (
@@ -343,7 +343,7 @@ function ClassicTemplateImpl({ data, meta }: TemplateProps) {
       {basics.summary && (
         <div>
           <div style={sectionTitle}>Summary</div>
-          <div style={{ fontSize: sz(10) }}>{rt(basics.summary)}</div>
+          <div data-pv-claimable="summary" style={{ fontSize: sz(10) }}>{rt(basics.summary)}</div>
         </div>
       )}
       {sectionOrder.map((s) => (

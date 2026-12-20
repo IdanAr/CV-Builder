@@ -3,11 +3,15 @@
 import Link from 'next/link'
 import { ArrowLeft, Redo2, Undo2 } from 'lucide-react'
 import { useResumeEditorStore } from '@/lib/stores/resume-editor.store'
+import { FavoriteButton } from '@/components/cvs/FavoriteButton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { ExportMenu } from './ExportMenu'
 import type { ExportMode } from '@/lib/export-mode'
 
 export interface EditorTopBarProps {
+  resumeId: string
+  isFavorite: boolean
+  onFavorite: (value: boolean) => void
   onLeave: (e: React.MouseEvent<HTMLAnchorElement>) => void
   onExport: (format: 'pdf' | 'docx', mode: ExportMode) => void
   onJsonExport: () => void
@@ -18,8 +22,17 @@ export interface EditorTopBarProps {
 const ICON_BUTTON =
   'flex min-h-10 min-w-10 items-center justify-center rounded-control text-fg-body transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent'
 
-/** Slim editor header: back link, title, save status, undo/redo, export. */
-export function EditorTopBar({ onLeave, onExport, onJsonExport, exporting, leaving }: EditorTopBarProps) {
+/** Slim editor header: back link, favorite, title, save status, undo/redo, export. */
+export function EditorTopBar({
+  resumeId,
+  isFavorite,
+  onFavorite,
+  onLeave,
+  onExport,
+  onJsonExport,
+  exporting,
+  leaving,
+}: EditorTopBarProps) {
   const title = useResumeEditorStore((s) => s.title)
   const setTitle = useResumeEditorStore((s) => s.setTitle)
   const isDirty = useResumeEditorStore((s) => s.isDirty)
@@ -41,6 +54,9 @@ export function EditorTopBar({ onLeave, onExport, onJsonExport, exporting, leavi
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         <span className="sr-only sm:not-sr-only">My CVs</span>
       </Link>
+
+      {/* Negative margin: the button's own padding already separates it from the title. */}
+      <FavoriteButton row={{ id: resumeId, title, isFavorite }} onFavorite={onFavorite} className="-mr-2 shrink-0" />
 
       <input
         type="text"
@@ -64,7 +80,9 @@ export function EditorTopBar({ onLeave, onExport, onJsonExport, exporting, leavi
               Unsaved
             </span>
           ) : (
-            'Saved'
+            // Read out but not shown on a phone, where the title needs the room.
+            // "Saving", "Unsaved" and errors still show.
+            <span className="sr-only sm:not-sr-only">Saved</span>
           ))}
       </div>
 

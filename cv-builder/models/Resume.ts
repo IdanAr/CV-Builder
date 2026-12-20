@@ -12,6 +12,8 @@ export interface IResume extends Document, ResumeServerFields {
   parentResumeId?: string
   /** Unverified AI-written phrases — see CreateResumeSchema's note. */
   pendingApprovals: string[]
+  /** Pinned to the top of the CV library. About the library, not the document, so it lives outside `data` and `meta`. */
+  isFavorite: boolean
   // Cache-aside for listResumes' ATS format score: reused when
   // formatScoreComputedAt >= updatedAt, recomputed otherwise. See
   // lib/api/resumes.ts's listResumes.
@@ -32,6 +34,7 @@ const ResumeSchema = new Schema<IResume>(
     targetRole: { type: String, maxlength: 200 },
     parentResumeId: { type: String },
     pendingApprovals: { type: [String], default: [] },
+    isFavorite: { type: Boolean, default: false },
     cachedFormatScore: { type: Number },
     formatScoreComputedAt: { type: Date },
     coverLetterMigrated: { type: Boolean },

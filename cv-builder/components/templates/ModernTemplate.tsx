@@ -92,7 +92,7 @@ function ModernTemplateImpl({ data, meta }: TemplateProps) {
                       {role.summary && <div style={{ fontSize: sz(10), marginTop: '3px' }}>{rt(role.summary)}</div>}
                       {(role.highlights ?? []).length > 0 && (
                         <ul style={{ margin: '4px 0 0', paddingLeft: px(T.bulletIndent), fontSize: sz(10), listStyleType: 'disc' }}>
-                          {(role.highlights ?? []).map((h, hi) => <li key={hi}>{rt(h)}</li>)}
+                          {(role.highlights ?? []).map((h, hi) => <li key={hi} data-pv-claimable="bullet">{rt(h)}</li>)}
                         </ul>
                       )}
                     </div>
@@ -304,7 +304,7 @@ function ModernTemplateImpl({ data, meta }: TemplateProps) {
   const body = (
     <div style={{ padding: `${pad}px` }}>
       {basics.summary && (
-        <div style={{ marginBottom: px(T.summaryMarginBottom), fontSize: sz(10), color: '#444' }}>{rt(basics.summary)}</div>
+        <div data-pv-claimable="summary" style={{ marginBottom: px(T.summaryMarginBottom), fontSize: sz(10), color: '#444' }}>{rt(basics.summary)}</div>
       )}
       {sectionOrder.map((s) => (
         <React.Fragment key={s}>{renderSection(s)}</React.Fragment>
@@ -327,7 +327,7 @@ function ModernTemplateImpl({ data, meta }: TemplateProps) {
         </div>
         <div style={{ padding: `${pad}px` }}>
           {basics.summary && (
-            <div style={{ marginBottom: px(T.summaryMarginBottom), fontSize: sz(10), color: '#444' }}>{rt(basics.summary)}</div>
+            <div data-pv-claimable="summary" style={{ marginBottom: px(T.summaryMarginBottom), fontSize: sz(10), color: '#444' }}>{rt(basics.summary)}</div>
           )}
           <div style={{ display: 'flex', gap: '24px' }}>
             <div style={{ flex: '0 0 58%' }}>{leftSections.map((s) => (

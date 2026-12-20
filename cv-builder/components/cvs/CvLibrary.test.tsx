@@ -141,6 +141,7 @@ function libraryRow(overrides: Partial<CvRow> & { id: string; title: string }): 
     updatedAt: '2026-10-01T00:00:00.000Z',
     badge: { kind: 'none' },
     pendingClaims: 0,
+    isFavorite: false,
     data: {},
     meta: {},
     ...overrides,

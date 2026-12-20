@@ -6,6 +6,9 @@ import { useResumeEditorStore } from '@/lib/stores/resume-editor.store'
 
 function setup(over: Partial<React.ComponentProps<typeof EditorTopBar>> = {}) {
   const props = {
+    resumeId: 'r1',
+    isFavorite: false,
+    onFavorite: vi.fn(),
     onLeave: vi.fn((e: React.MouseEvent) => e.preventDefault()),
     onExport: vi.fn(),
     onJsonExport: vi.fn(),
@@ -52,6 +55,18 @@ describe('EditorTopBar', () => {
     expect(link.getAttribute('aria-busy')).toBe('false')
     fireEvent.click(link)
     expect(p.onLeave).toHaveBeenCalled()
+  })
+
+  it('puts the favorite star between the back link and the title', () => {
+    const p = setup({ isFavorite: true })
+    const star = screen.getByRole('button', { name: 'Favorite My CV' })
+    expect(star.getAttribute('aria-pressed')).toBe('true')
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(before(screen.getByRole('link', { name: /my cvs/i }), star)).toBe(true)
+    expect(before(star, screen.getByRole('textbox', { name: 'Resume title' }))).toBe(true)
+    fireEvent.click(star)
+    expect(p.onFavorite).toHaveBeenCalledWith(false)
   })
 
   it('marks the link busy while leaving', () => {
